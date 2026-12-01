@@ -1,5 +1,23 @@
 # Release Notes
 
+Version v0.3.62 — December 1, 2026
+
+Release the mouse, in the stream's own menu, now releases the mouse.
+
+## Changes
+
+- **Release the mouse works when you click it.** Playing something that holds
+  the pointer, opening the menu with Ctrl + Alt + Shift + O and clicking
+  **Release the mouse** looked like it did nothing at all: the pointer was
+  handed back and then taken again before anything could be seen, because
+  letting go of the mouse button over the row counted as a fresh click into
+  the stream. Choosing the row with the arrow keys and Enter always worked,
+  which is what made this look like it only happened sometimes. **Open Dusk**
+  was caught by the same thing and is fixed with it.
+
+  Only the machine you are sitting at needs this version. The one you are
+  streaming is not involved.
+
 Version v0.3.61 — November 19, 2026
 
 Super can reach the machine you are streaming, so a full-screen game is no

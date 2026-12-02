@@ -1,5 +1,18 @@
 # Release Notes
 
+Version v0.3.63 — December 2, 2026
+
+On Windows, Dusk no longer flashes a window every few seconds.
+
+## Changes
+
+- **No more flashing window on Windows.** While Dusk ran in the background,
+  a console window could flash up every five seconds or so as Dusk checked
+  whether hosting was running. Dusk now asks Windows directly instead of
+  starting a program to find out, so nothing appears.
+
+  Only Windows machines need this version.
+
 Version v0.3.62 — December 1, 2026
 
 Release the mouse, in the stream's own menu, now releases the mouse.

@@ -39,6 +39,26 @@ impl HostBackend for WindowsHost {
     }
 
     async fn probe(&self) -> Result<HostStatus, HostError> {
+        // Asked of the service control manager directly. Running `sc query`
+        // here meant a process every poll tick, and even started without a
+        // console it showed up as a window flashing on some machines.
+        #[cfg(target_os = "windows")]
+        {
+            return Ok(match windows_scm::query(WINDOWS_SERVICE) {
+                windows_scm::State::Missing => HostStatus::NotInstalled,
+                windows_scm::State::Present { running } => HostStatus::Installed {
+                    version: None, // Comes from the config API once credentials exist.
+                    running,
+                    // Sunshine's own installer registers `SunshineService`
+                    // whether Dusk ran it or a person did, so there is
+                    // nothing here to tell the two apart.
+                    provenance: HostProvenance::Unknown,
+                },
+                windows_scm::State::Unreadable(reason) => HostStatus::Unknown { reason },
+            });
+        }
+
+        #[cfg_attr(target_os = "windows", allow(unreachable_code))]
         let run = service::run("sc", &["query", WINDOWS_SERVICE]).await?;
 
         // 1060 is "the specified service does not exist", which is how a
@@ -163,6 +183,74 @@ async fn elevated_sc(verb: &str) -> Result<(), HostError> {
 
 /// `sc query` prints a `STATE` line whose numeric code is the reliable part;
 /// the word beside it is localised on non-English Windows.
+/// A service's state, read from the service control manager without
+/// starting a process.
+#[cfg(target_os = "windows")]
+mod windows_scm {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_SERVICE_DOES_NOT_EXIST};
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
+    };
+
+    pub enum State {
+        Missing,
+        Present { running: bool },
+        Unreadable(String),
+    }
+
+    /// Closes the handle however the query below leaves.
+    struct Handle(windows_sys::Win32::System::Services::SC_HANDLE);
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: only ever built from a handle the manager returned.
+            unsafe { CloseServiceHandle(self.0) };
+        }
+    }
+
+    pub fn query(name: &str) -> State {
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: null machine and database names mean this machine's
+        // active database; every handle is checked before use and closed
+        // by `Handle`; `wide` is NUL-terminated and outlives the call.
+        unsafe {
+            let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+            if manager.is_null() {
+                return State::Unreadable(format!(
+                    "Windows would not list its services (error {}).",
+                    GetLastError()
+                ));
+            }
+            let manager = Handle(manager);
+
+            let service = OpenServiceW(manager.0, wide.as_ptr(), SERVICE_QUERY_STATUS);
+            if service.is_null() {
+                let error = GetLastError();
+                return if error == ERROR_SERVICE_DOES_NOT_EXIST {
+                    State::Missing
+                } else {
+                    State::Unreadable(format!(
+                        "Windows would not open the host service (error {error})."
+                    ))
+                };
+            }
+            let service = Handle(service);
+
+            let mut status: SERVICE_STATUS = std::mem::zeroed();
+            if QueryServiceStatus(service.0, &mut status) == 0 {
+                return State::Unreadable(format!(
+                    "Windows would not say how the host service is (error {}).",
+                    GetLastError()
+                ));
+            }
+            State::Present {
+                running: status.dwCurrentState == SERVICE_RUNNING,
+            }
+        }
+    }
+}
+
 fn parse_sc_running(stdout: &str) -> bool {
     stdout
         .lines()

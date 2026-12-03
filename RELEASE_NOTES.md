@@ -1,5 +1,37 @@
 # Release Notes
 
+Version v0.3.65 — December 3, 2026
+
+Streaming from a Mac works again.
+
+## Changes
+
+- **A Mac could not start a stream at all.** Since v0.3.62, starting a stream
+  from a Mac got as far as the host agreeing to it and then stopped, with
+  "Error 35" and a complaint about UDP port 47999. The host had started the
+  session and was waiting for the client to say hello; the client was sending,
+  and nothing was arriving. Everything else about the machine looked healthy,
+  which is what made this so hard to place: the device stayed online, its card
+  stayed lit, and the network was fine.
+
+  The cause was the Moonlight client this ships, which changed how it was
+  signed in v0.3.62. Signed that way macOS treats it as its own app for
+  local-network permission, and since Dusk starts it with no window, the
+  prompt that would have granted it never appears — so its traffic was
+  dropped without anything being said. This goes back to the client Dusk
+  shipped in v0.3.61, which does not have that problem.
+
+  The cost is that **Release the mouse** in the stream's overlay goes back to
+  the v0.3.61 behaviour until the client is fixed properly. A stream that
+  starts is worth more than a menu item that behaves.
+
+  Only Macs were affected. Windows and Linux were never involved.
+
+- **The advice about Wi-Fi in v0.3.64 was wrong.** That version said a Mac on
+  one network through both Ethernet and Wi-Fi could keep iPhone Mirroring by
+  taking away Wi-Fi's address and leaving the radio on. It cannot: iPhone
+  Mirroring stops too. Dusk no longer suggests it.
+
 Version v0.3.64 — December 3, 2026
 
 Wi-Fi can stay on for iPhone Mirroring without costing you a stream.

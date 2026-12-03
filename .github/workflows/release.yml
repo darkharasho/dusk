@@ -23,8 +23,24 @@ env:
   #
   # Pinned rather than "latest" on purpose: the two are a matched pair, and a
   # tagged Dusk should build the same way next year as it does today.
+  # Held at 0.2.14 rather than 0.2.15. On 2026-12-03 a Mac could not stream at
+  # all on 0.2.15: the HTTPS launch and the RTSP handshake both succeeded and
+  # then the control stream died with "Error 35" on UDP 47999, while the host
+  # logged "Initial Ping Timeout" — TCP through, UDP silently dropped.
+  #
+  # It is not the network and not the fork's own code. The same 0.2.15 build
+  # streams fine re-signed ad-hoc, and streams fine re-signed with the same
+  # Developer ID but without the hardened runtime; it fails only with the
+  # hardened runtime on. Signed that way the client is its own subject for
+  # macOS local-network privacy, and nothing ever asks: Dusk spawns it with no
+  # window, so the prompt that would grant it cannot appear.
+  #
+  # 0.2.14 is the last client known to stream, and is what 0.3.61 shipped. The
+  # cost of holding here is the overlay click fix that went into 0.2.15. The
+  # real repair is in the client's packaging, and when it lands this moves
+  # forward again rather than staying pinned by habit.
   CLIENT_REPO: darkharasho/dusk-client
-  CLIENT_TAG: dusk-v0.2.15
+  CLIENT_TAG: dusk-v0.2.14
 
   # The Sunshine this Dusk ships: its installer on Linux and Windows, and the
   # app itself inside Dusk on macOS (scripts/stage-host-macos.sh). Pinned for

@@ -22,7 +22,7 @@
 //!
 //! It cannot fix it. The stream is carried by a separate process with its own
 //! sockets, and there is no flag to tell it which interface to leave by; the
-//! honest fix is on the machine, by turning one of the two off.
+//! fix is on the machine, by leaving only one way onto the network.
 //!
 //! What it can do is stop the condition being invisible. The cost of this on
 //! the day was not the minute of no network, it was that nothing anywhere
@@ -30,6 +30,32 @@
 //! So this is named at startup and again in the one message where it is most
 //! likely to be the answer: a machine that was there a moment ago and has
 //! stopped answering now.
+//!
+//! # Turning the radio off is the wrong fix
+//!
+//! The obvious cure — switch Wi-Fi off — also costs Continuity: iPhone
+//! Mirroring, Handoff and AirDrop want the radio on. That was read for a
+//! while as a straight trade of one against the other, and it is not one.
+//!
+//! Those features do not run over the LAN. They run over `awdl0`, a
+//! peer-to-peer link that follows the radio, not the Wi-Fi service's address.
+//! Measured on this Mac on 2026-12-03: with the radio on and the Wi-Fi
+//! service's IPv4 and IPv6 both set to Off, `en1` stays `active` — still
+//! associated with the access point — and holds no address, `awdl0` stays
+//! `active`, and the duplicate default and subnet routes are gone. One
+//! address on the LAN, Continuity intact.
+//!
+//! So on macOS the fix is to take the address away, not the radio:
+//!
+//! ```text
+//! networksetup -setv4off Wi-Fi
+//! networksetup -setv6off Wi-Fi
+//! ```
+//!
+//! The cost is that Wi-Fi stops being a fallback if the cable is unplugged;
+//! restoring it is `-setdhcp Wi-Fi`. Note that `-setv4off` powers the radio
+//! down as a side effect, so it has to be switched back on afterwards —
+//! `networksetup -setairportpower en1 on` — and the setting survives that.
 
 use std::net::Ipv4Addr;
 
@@ -44,13 +70,30 @@ pub struct SharedSubnet {
 }
 
 impl SharedSubnet {
+    /// How to leave only one way on, where that is known.
+    ///
+    /// Worth the words because the obvious reading of the first sentence is
+    /// "switch Wi-Fi off", which needlessly costs iPhone Mirroring and
+    /// AirDrop. Those ride `awdl0`, which follows the radio and not the
+    /// Wi-Fi service's address, so taking the address away keeps both.
+    #[cfg(target_os = "macos")]
+    const HOW: &'static str = " If Wi-Fi has to stay on for iPhone Mirroring, \
+                                set the Wi-Fi service's IPv4 and IPv6 to Off \
+                                rather than turning Wi-Fi off — the radio \
+                                keeps working and only the address goes.";
+    #[cfg(not(target_os = "macos"))]
+    const HOW: &'static str = "";
+
     /// A sentence for a person, naming the two and what it does.
     pub fn sentence(&self) -> String {
         format!(
             "This machine is on {} through both {} and {}, \
              which can make machines appear to come and go. \
-             Turning one of the two off is the fix.",
-            self.network, self.first, self.second
+             The fix is to leave only one of the two holding an address on it.{}",
+            self.network,
+            self.first,
+            self.second,
+            Self::HOW
         )
     }
 }
@@ -147,6 +190,27 @@ mod tests {
         assert_eq!(found.first, "en0");
         assert_eq!(found.second, "en1");
         assert_eq!(found.network, Ipv4Addr::new(192, 168, 50, 0));
+    }
+
+    /// The advice has to point at the address, not the radio. Switching Wi-Fi
+    /// off also works and is what this said for a while, but it costs iPhone
+    /// Mirroring for no reason, and somebody who needs that will read "turn
+    /// one off" as "pick which feature you want".
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_advice_is_to_drop_the_address_rather_than_the_radio() {
+        let sentence = SharedSubnet {
+            first: "en0".into(),
+            second: "en1".into(),
+            network: Ipv4Addr::new(192, 168, 50, 0),
+        }
+        .sentence();
+
+        assert!(sentence.contains("IPv4 and IPv6 to Off"), "{sentence}");
+        assert!(
+            sentence.contains("rather than turning Wi-Fi off"),
+            "{sentence}"
+        );
     }
 
     #[test]

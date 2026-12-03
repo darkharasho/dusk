@@ -1,5 +1,28 @@
 # Release Notes
 
+Version v0.3.64 — December 3, 2026
+
+Wi-Fi can stay on for iPhone Mirroring without costing you a stream.
+
+## Changes
+
+- **Better advice when a Mac has two ways onto one network.** Ethernet
+  plugged in with Wi-Fi left on, both holding an address on the same network,
+  makes machines appear to come and go: a stream that was fine a moment ago
+  stops, every other machine goes with it, and `ping` still answers while
+  nothing else will. Dusk already spotted this and said so, but it said to
+  turn one of the two off — which, on a Mac, reads as a choice between
+  streaming and iPhone Mirroring.
+
+  It is not one. iPhone Mirroring, Handoff and AirDrop run over a
+  peer-to-peer link that follows the Wi-Fi radio rather than the address it
+  was given, so setting the Wi-Fi service's IPv4 and IPv6 to Off leaves one
+  way onto the network with all of them still working. Dusk now says that
+  instead of asking you to pick.
+
+  This changes what Dusk tells you, not what it does. Only the machine you
+  are sitting at needs this version.
+
 Version v0.3.63 — December 2, 2026
 
 On Windows, Dusk no longer flashes a window every few seconds.

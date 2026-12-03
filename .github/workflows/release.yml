@@ -86,7 +86,14 @@ jobs:
   # on every pull request, and macOS is the one whose release path is signed.
   test:
     name: Test
-    runs-on: macos-latest
+    # The image the macOS build is served, rather than macos-latest. On
+    # v0.3.65 this job was never given a runner at all: queued for fifteen
+    # minutes, cancelled with no step having started, and the release skipped
+    # — while build-macos, asking for the same label in the same run, was on
+    # a macos-26-arm64 runner within five seconds. dusk-client hit this twice
+    # and pinned for the same reason. A gate that cannot be scheduled fails
+    # the release silently, which reads from the outside like a broken build.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -124,7 +131,10 @@ jobs:
 
   build-macos:
     name: Build (macOS universal)
-    runs-on: macos-latest
+    # Pinned alongside the gate above. This one has been served every time,
+    # but it is what signs and notarizes, so naming the image is worth more
+    # here than anywhere: a tagged Dusk should build the same way next year.
+    runs-on: macos-26
     # Notarization waits on Apple's service, usually a couple of minutes but
     # with no guaranteed turnaround.
     timeout-minutes: 90

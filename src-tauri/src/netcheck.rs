@@ -31,31 +31,35 @@
 //! likely to be the answer: a machine that was there a moment ago and has
 //! stopped answering now.
 //!
-//! # Turning the radio off is the wrong fix
+//! # Taking the address away does not work, and was tried
 //!
-//! The obvious cure — switch Wi-Fi off — also costs Continuity: iPhone
-//! Mirroring, Handoff and AirDrop want the radio on. That was read for a
-//! while as a straight trade of one against the other, and it is not one.
-//!
-//! Those features do not run over the LAN. They run over `awdl0`, a
-//! peer-to-peer link that follows the radio, not the Wi-Fi service's address.
-//! Measured on this Mac on 2026-12-03: with the radio on and the Wi-Fi
-//! service's IPv4 and IPv6 both set to Off, `en1` stays `active` — still
-//! associated with the access point — and holds no address, `awdl0` stays
-//! `active`, and the duplicate default and subnet routes are gone. One
-//! address on the LAN, Continuity intact.
-//!
-//! So on macOS the fix is to take the address away, not the radio:
+//! Switching Wi-Fi off costs Continuity: iPhone Mirroring, Handoff and
+//! AirDrop all want it. So the appealing idea is to keep the radio and drop
+//! only the address, on the reasoning that those features ride `awdl0`, a
+//! peer-to-peer link that follows the radio rather than the Wi-Fi service's
+//! address. Tried on this Mac on 2026-12-03:
 //!
 //! ```text
 //! networksetup -setv4off Wi-Fi
 //! networksetup -setv6off Wi-Fi
+//! networksetup -setairportpower en1 on   # -setv4off powers it down
 //! ```
 //!
-//! The cost is that Wi-Fi stops being a fallback if the cable is unplugged;
-//! restoring it is `-setdhcp Wi-Fi`. Note that `-setv4off` powers the radio
-//! down as a side effect, so it has to be switched back on afterwards —
-//! `networksetup -setairportpower en1 on` — and the setting survives that.
+//! Every interface-level sign said it had worked. The radio was on, `en1`
+//! was `active` and still associated with the access point, `awdl0` was
+//! `active`, the duplicate default and subnet routes were gone, and the host
+//! answered on all its ports. **iPhone Mirroring did not work.** It needs an
+//! addressed interface, not merely a radio and an `awdl0`, and no amount of
+//! reading `ifconfig` would have said so.
+//!
+//! Recorded because it is a dead end that looks exactly like a fix right up
+//! to the point where somebody tries to mirror a phone, and the next person
+//! to have this idea should not have to spend the evening on it. Restoring is
+//! `networksetup -setdhcp Wi-Fi` and `-setv6automatic Wi-Fi`.
+//!
+//! What is left is a real trade, so this does not pretend to settle it: one
+//! interface on the LAN, or Continuity. Which one gives way is the person's
+//! call and not this module's.
 
 use std::net::Ipv4Addr;
 
@@ -70,17 +74,16 @@ pub struct SharedSubnet {
 }
 
 impl SharedSubnet {
-    /// How to leave only one way on, where that is known.
+    /// What that costs on a Mac, where it is known.
     ///
-    /// Worth the words because the obvious reading of the first sentence is
-    /// "switch Wi-Fi off", which needlessly costs iPhone Mirroring and
-    /// AirDrop. Those ride `awdl0`, which follows the radio and not the
-    /// Wi-Fi service's address, so taking the address away keeps both.
+    /// Named because somebody who needs iPhone Mirroring will go looking for
+    /// a way to keep the radio and drop only the address, and that does not
+    /// work — see the dead end recorded above the module. Better to say so
+    /// than to let the search start.
     #[cfg(target_os = "macos")]
-    const HOW: &'static str = " If Wi-Fi has to stay on for iPhone Mirroring, \
-                                set the Wi-Fi service's IPv4 and IPv6 to Off \
-                                rather than turning Wi-Fi off — the radio \
-                                keeps working and only the address goes.";
+    const HOW: &'static str = " On a Mac that means turning Wi-Fi off, which \
+                                also stops iPhone Mirroring; leaving the radio \
+                                on without an address is not a way round it.";
     #[cfg(not(target_os = "macos"))]
     const HOW: &'static str = "";
 
@@ -192,13 +195,13 @@ mod tests {
         assert_eq!(found.network, Ipv4Addr::new(192, 168, 50, 0));
     }
 
-    /// The advice has to point at the address, not the radio. Switching Wi-Fi
-    /// off also works and is what this said for a while, but it costs iPhone
-    /// Mirroring for no reason, and somebody who needs that will read "turn
-    /// one off" as "pick which feature you want".
+    /// v0.3.64 shipped this saying to set the Wi-Fi service's IPv4 and IPv6
+    /// to Off and keep the radio, which reads as having it both ways and does
+    /// not work: iPhone Mirroring wants an addressed interface. The sentence
+    /// has to name the cost rather than offer that way out.
     #[cfg(target_os = "macos")]
     #[test]
-    fn the_advice_is_to_drop_the_address_rather_than_the_radio() {
+    fn the_advice_does_not_offer_the_address_trick_that_does_not_work() {
         let sentence = SharedSubnet {
             first: "en0".into(),
             second: "en1".into(),
@@ -206,9 +209,9 @@ mod tests {
         }
         .sentence();
 
-        assert!(sentence.contains("IPv4 and IPv6 to Off"), "{sentence}");
+        assert!(!sentence.contains("IPv4 and IPv6 to Off"), "{sentence}");
         assert!(
-            sentence.contains("rather than turning Wi-Fi off"),
+            sentence.contains("also stops iPhone Mirroring"),
             "{sentence}"
         );
     }

@@ -162,7 +162,10 @@ public actor Dusk {
     /// `defer` rather than a free at each exit: a decode that throws must
     /// still release the string, and this is the only place that can go
     /// wrong.
-    private func decode<T: Decodable>(_ type: T.Type, from ptr: UnsafeMutablePointer<CChar>?)
+    /// `internal` rather than `private` so the calls can be grouped into
+    /// files by subject — `hostScreen` lives next to the screen types it is
+    /// about, not here with the probes.
+    func decode<T: Decodable>(_ type: T.Type, from ptr: UnsafeMutablePointer<CChar>?)
         throws -> T
     {
         guard let ptr else { throw DuskError.rejectedArguments }

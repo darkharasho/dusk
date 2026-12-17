@@ -22,6 +22,7 @@ pub mod cert_pairing;
 pub mod hex;
 pub mod identity;
 pub mod model;
+pub mod pairing;
 pub mod peer;
 pub mod pem;
 pub mod prefs;

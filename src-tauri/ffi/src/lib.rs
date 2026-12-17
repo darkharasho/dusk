@@ -260,6 +260,66 @@ pub unsafe extern "C" fn dusk_probe_host_tls(
     })
 }
 
+/// What size a host will stream at, for a client of a given screen.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScreenOut {
+    width: u32,
+    height: u32,
+    /// How many screens the stream can be switched between, if it said.
+    displays: Option<u32>,
+    /// Which OS it runs, if it named one Dusk knows.
+    os: Option<String>,
+}
+
+/// Ask a host what size it will stream at for a screen this size.
+///
+/// The point of this for a remote *desktop* rather than a game: a host
+/// streaming a virtual display answers with the size closest to the asker's
+/// own screen that the display can do, so the stream arrives the shape of
+/// the device rather than letterboxed into it. Pass the device's real pixel
+/// size — on Apple hardware that is `nativeBounds`, not `bounds`.
+///
+/// Width and height of 0 mean "do not tell it anything", which gets whatever
+/// the host would stream by default.
+///
+/// This asks the Dusk on the host, not Sunshine: a host without Dusk cannot
+/// answer and this returns an error saying so.
+///
+/// # Safety
+/// `address` must be null or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn dusk_host_screen(
+    address: *const c_char,
+    width: u32,
+    height: u32,
+) -> *mut c_char {
+    let Some(address) = borrow(address) else {
+        return std::ptr::null_mut();
+    };
+    let address = address.to_string();
+    let screen = (width > 0 && height > 0).then_some((width, height));
+    runtime().block_on(async move {
+        match dusk_core::peer::display_size(&address, screen).await {
+            Some(found) => reply_out(Reply::ok(ScreenOut {
+                width: found.size.0,
+                height: found.size.1,
+                displays: found.displays,
+                os: found.os.map(|os| {
+                    serde_json::to_value(os)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_default()
+                }),
+            })),
+            None => reply_out(Reply::<ScreenOut>::err(
+                "that machine did not say what size it would stream at; \
+                 it may not be running Dusk, or may be too old to answer",
+            )),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +359,16 @@ mod tests {
     fn a_null_argument_is_refused_rather_than_guessed_at() {
         assert!(unsafe { dusk_identity_generate(std::ptr::null()) }.is_null());
         assert!(unsafe { dusk_probe_host(std::ptr::null(), 47989) }.is_null());
+    }
+
+    #[test]
+    fn asking_a_machine_with_no_dusk_is_an_error_reply() {
+        // Nothing answers on the Dusk port at this address, which is the
+        // ordinary case for a host that is up but not running Dusk.
+        let addr = CString::new("127.0.0.2").unwrap();
+        let v = taken(unsafe { dusk_host_screen(addr.as_ptr(), 2556, 1179) });
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("Dusk"));
     }
 
     #[test]

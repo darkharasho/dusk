@@ -16,6 +16,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 quick-xml = "0.36"
 sha2 = "0.10"
+# Sunshine's pairing handshake is AES-128-ECB with no padding — not a choice
+# Dusk gets to make, and the reason a general-purpose TLS library is no help
+# here. ECB is used as a raw block cipher over fixed 16-byte challenges, not
+# to protect a message.
+aes = "0.8"
+# The same handshake against a host older than Sunshine 7, which hashes with
+# SHA-1. Dusk does not get to pick that either.
+sha1 = "0.10"
+# The pairing hash covers the *signature bytes* of each certificate, and the
+# server's reply is signed by the certificate it just sent, so both have to
+# be taken apart properly rather than pattern-matched.
+x509-parser = "0.16"
 # Asking another Dusk to pair is newline-delimited JSON over TCP, so the
 # connecting half needs a socket and a timeout and nothing else.
 tokio = { version = "1", features = ["macros", "sync", "time", "net", "io-util"] }

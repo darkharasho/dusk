@@ -57,6 +57,23 @@ char *dusk_probe_host(const char *address, uint16_t port);
 char *dusk_probe_host_tls(const char *address, uint16_t port,
                           const char *cert_pem, const char *key_pem);
 
+/*
+ * What size a host will stream at, for a client of a given screen:
+ * {"width":..,"height":..,"displays":..,"os":".."}.
+ *
+ * For remote desktop rather than gaming this is the important one: a host
+ * streaming a virtual display answers with the size closest to the asker's
+ * own screen that the display can do, so the stream arrives the shape of the
+ * device instead of letterboxed into it. Pass REAL PIXELS — on Apple
+ * hardware that is UIScreen.nativeBounds, not bounds.
+ *
+ * 0 for width and height means "tell it nothing" and gets the host default.
+ *
+ * Asks the Dusk on the host, not Sunshine. A host without Dusk cannot
+ * answer, and that comes back as an error.
+ */
+char *dusk_host_screen(const char *address, uint32_t width, uint32_t height);
+
 #ifdef __cplusplus
 }
 #endif

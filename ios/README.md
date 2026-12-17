@@ -77,21 +77,11 @@ pair again.
   embed moonlight-common-c: the fork already has VideoToolbox decode,
   GameController input, touch controls and an overlay. This is the bulk of
   the remaining work.
-- **Pairing from the phone — and it is blocked.** Nothing in Dusk implements
-  Sunshine's own `/pair` handshake: `Moonlight::pair` shells out to
-  moonlight-qt, which gets it from moonlight-common-c. Dusk's `cert_pairing`
-  is the *account* half (two Dusks vouching for each other), which rides on
-  top of a pairing that already happened. So iOS can only pair once either
-  the moonlight-ios fork exists, or the GameStream pairing handshake is
-  implemented in `dusk-core` directly. See "What to decide next".
+- **Exposing pairing through the C ABI.** `dusk_core::pairing` does the
+  handshake and is proved against a real host, but `dusk-ffi` does not expose
+  it yet — it wants the Swift side of "show the PIN and wait" first.
 - **The device grid.** SwiftUI, rebuilt rather than shared with the React
   desktop UI.
-- **A *paired* EC certificate.** `generate` mints EC (P-256). Confirmed
-  against both real hosts that Sunshine completes the TLS handshake with it
-  and answers at the application level (`authenticated: true`, `notPaired`),
-  so the handshake is not a risk. What is still untested is whether Sunshine
-  stores and later matches an EC certificate *after* pairing — which cannot
-  be checked without pairing, and pairing can restart Sunshine mid-stream.
 
 ## Distribution
 
@@ -100,24 +90,21 @@ shipping GPLv3 under Apple's App Store terms, which the FSF reads as
 incompatible — the old VLC fight. AltStore sidesteps it; TestFlight defers
 the question entirely and is the right first move.
 
-## What to decide next
+## Filling the device's screen
 
-Pairing on iOS needs one of two things, and it is the only real fork left:
+For remote desktop rather than gaming, this is the thing that matters, and
+Dusk already has the mechanism: `dusk_host_screen` asks a host what size it
+will stream at *for a screen this size*, and the host answers with the
+closest size its display can manage. `DeviceScreen.nativePixels` supplies the
+panel's real pixels — `UIScreen.bounds` is points, and telling a host 393×852
+would get a stream scaled to a tenth of an iPhone's panel.
 
-**Fork moonlight-ios.** Pairing and streaming arrive together, because the
-fork already has moonlight-common-c. Least work, and the streaming client is
-needed regardless. The cost is that pairing then lives in Objective-C inside
-the fork rather than in `dusk-core`, so the desktop and the phone pair by
-different code.
+**The catch, measured rather than assumed:** the host only matches the
+asker's screen when `virtual_screen` is turned on in its Dusk settings. With
+it off, `peer::display_answer` returns the host's own monitor and ignores
+what the client asked for. Both test machines answered 3440×1440 — the
+monitor — to an iPhone's 2556×1179 (2.17:1) and an iPad's 2388×1668 (1.43:1)
+alike. So the virtual display is not a nicety here; it is the feature.
 
-**Implement GameStream pairing in `dusk-core`.** The handshake is documented
-and about 300-400 lines: salt plus PIN into an AES key, a client challenge, a
-server challenge response, a pairing secret, and a signature check against
-the server certificate. It would give both platforms one pairing path, make
-`cert_pairing`'s no-PIN route work on iOS, and eventually let the desktop stop
-shelling out to moonlight-qt to pair at all. More work, and it is crypto, so
-it wants care and a real host to verify against — both of which are available.
-
-Worth noting this is not "reimplementing the streaming protocol", which is out
-of scope: it is the client side of Sunshine's *existing* pairing, which the
-project already says it accepts rather than reinvents.
+It also asks the **Dusk** on the host, not Sunshine, so a host without Dusk
+cannot answer.

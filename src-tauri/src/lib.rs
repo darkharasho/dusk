@@ -39,6 +39,11 @@ pub use dusk_core::{applist, model, serverinfo, store};
 #[cfg(test)]
 mod tls_live_test;
 
+/// Pairing with a real Sunshine, end to end. Here rather than in
+/// `dusk-core` because only this crate can submit the PIN the host waits for.
+#[cfg(test)]
+mod pairing_live_test;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 

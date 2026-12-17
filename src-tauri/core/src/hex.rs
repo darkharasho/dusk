@@ -13,6 +13,22 @@ pub fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// Bytes back out of hex, in either case.
+///
+/// `None` for anything that is not an even number of hex digits. Sunshine
+/// answers the pairing handshake in hex and sometimes in uppercase, so this
+/// cannot be case-sensitive.
+pub fn unhex(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim();
+    if text.len() % 2 != 0 {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

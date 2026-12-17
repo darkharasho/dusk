@@ -262,7 +262,7 @@ pub fn with_port(address: &str, port: u16) -> String {
 ///
 /// The document is flat, so a tag/text scan is enough and avoids binding the
 /// parser to a field list that Sunshine may extend.
-fn parse(xml: &str) -> Result<(u16, HashMap<String, String>), String> {
+pub(crate) fn parse(xml: &str) -> Result<(u16, HashMap<String, String>), String> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 

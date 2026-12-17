@@ -8,12 +8,18 @@ your hosts and this device is not one of them.
 
 | | |
 |---|---|
-| `DuskKit/` | The Swift side: `Dusk` (an actor over the C ABI) and `HostBrowser` (Bonjour discovery) |
+| `DuskKit/` | The Swift side: `Dusk` (an actor over the C ABI), `HostBrowser` (Bonjour), `IdentityStore` (Keychain), `HostRegistry` (what the grid binds to) |
 | `../src-tauri/ffi/` | `dusk-ffi`, the C ABI over `dusk-core` |
 | `../src-tauri/core/` | `dusk-core`, the platform-independent half — host records, pairing, GameStream queries |
 
-What an iOS client can do today: mint its own identity, find hosts on the
-network, and ask one whether it is up, busy, and paired with this client.
+What an iOS client can do today: mint and keep its own identity, find hosts
+on the network, and ask each whether it is up, busy, and paired with this
+client — folding two addresses for one machine onto one card.
+
+Verified against real hardware (a Mac mini and a Bazzite box, both running
+Sunshine): Bonjour finds both, each resolves and probes in ~2s, and a
+certificate paired with Bazzite reads back as `paired` with the app it is
+running.
 
 ## Building
 
@@ -71,17 +77,21 @@ pair again.
   embed moonlight-common-c: the fork already has VideoToolbox decode,
   GameController input, touch controls and an overlay. This is the bulk of
   the remaining work.
-- **Pairing from the phone.** `dusk-core` has the whole connecting side
-  (`cert_pairing::accept_reply`, `peer::ask_cert`), but `dusk-ffi` does not
-  expose it yet. Recording the result is this client's own job — there is no
-  moonlight-qt store to write to.
+- **Pairing from the phone — and it is blocked.** Nothing in Dusk implements
+  Sunshine's own `/pair` handshake: `Moonlight::pair` shells out to
+  moonlight-qt, which gets it from moonlight-common-c. Dusk's `cert_pairing`
+  is the *account* half (two Dusks vouching for each other), which rides on
+  top of a pairing that already happened. So iOS can only pair once either
+  the moonlight-ios fork exists, or the GameStream pairing handshake is
+  implemented in `dusk-core` directly. See "What to decide next".
 - **The device grid.** SwiftUI, rebuilt rather than shared with the React
   desktop UI.
-- **EC vs RSA client certificates.** `generate` mints EC (P-256), which is
-  rcgen's default and what rustls negotiates happily. Sunshine's watchdog
-  already handshakes with an EC certificate, so this is very likely fine —
-  but no *paired* EC identity has been tested against a real host yet. Worth
-  checking before building much on top of it.
+- **A *paired* EC certificate.** `generate` mints EC (P-256). Confirmed
+  against both real hosts that Sunshine completes the TLS handshake with it
+  and answers at the application level (`authenticated: true`, `notPaired`),
+  so the handshake is not a risk. What is still untested is whether Sunshine
+  stores and later matches an EC certificate *after* pairing — which cannot
+  be checked without pairing, and pairing can restart Sunshine mid-stream.
 
 ## Distribution
 
@@ -89,3 +99,25 @@ Unresolved, and does not block anything. Embedding moonlight-common-c means
 shipping GPLv3 under Apple's App Store terms, which the FSF reads as
 incompatible — the old VLC fight. AltStore sidesteps it; TestFlight defers
 the question entirely and is the right first move.
+
+## What to decide next
+
+Pairing on iOS needs one of two things, and it is the only real fork left:
+
+**Fork moonlight-ios.** Pairing and streaming arrive together, because the
+fork already has moonlight-common-c. Least work, and the streaming client is
+needed regardless. The cost is that pairing then lives in Objective-C inside
+the fork rather than in `dusk-core`, so the desktop and the phone pair by
+different code.
+
+**Implement GameStream pairing in `dusk-core`.** The handshake is documented
+and about 300-400 lines: salt plus PIN into an AES key, a client challenge, a
+server challenge response, a pairing secret, and a signature check against
+the server certificate. It would give both platforms one pairing path, make
+`cert_pairing`'s no-PIN route work on iOS, and eventually let the desktop stop
+shelling out to moonlight-qt to pair at all. More work, and it is crypto, so
+it wants care and a real host to verify against — both of which are available.
+
+Worth noting this is not "reimplementing the streaming protocol", which is out
+of scope: it is the client side of Sunshine's *existing* pairing, which the
+project already says it accepts rather than reinvents.

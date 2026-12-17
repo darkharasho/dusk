@@ -134,21 +134,30 @@ public actor HostBrowser {
         }
     }
 
-    /// The address out of a resolved endpoint, without its port.
+    /// The address out of a resolved endpoint, without its port or scope.
     ///
-    /// IPv6 arrives with a scope (`fe80::1%en0`), which has to go: it is
-    /// meaningless to another process and Sunshine's URL cannot carry it.
+    /// Both families arrive scoped when the connection was bound to an
+    /// interface — `fe80::1%en0`, and on a plain LAN `192.168.50.33%en1`.
+    /// The suffix has to go either way: it means nothing to another process,
+    /// and a URL cannot carry it. Found the hard way — a scoped IPv4 address
+    /// reaches reqwest as "invalid international domain name", so every host
+    /// on the network read as offline.
     static func address(of endpoint: NWEndpoint?) -> String? {
         guard case .hostPort(let host, _) = endpoint else { return nil }
         switch host {
         case .ipv4(let v4):
-            return "\(v4)"
+            return Self.unscoped("\(v4)")
         case .ipv6(let v6):
-            return "\(v6)".split(separator: "%").first.map(String.init)
+            return Self.unscoped("\(v6)")
         case .name(let name, _):
             return name
         @unknown default:
             return nil
         }
+    }
+
+    /// Drop a trailing `%interface` from an address.
+    private static func unscoped(_ address: String) -> String? {
+        address.split(separator: "%").first.map(String.init)
     }
 }

@@ -144,6 +144,17 @@ struct BrowserTests {
         #expect(HostBrowser.address(of: v4) == "192.168.1.50")
     }
 
+    /// The bug a live run found: on a plain LAN, resolving a Bonjour service
+    /// yields an interface-scoped *IPv4* address. Left on, it reaches reqwest
+    /// as "invalid international domain name" and every host reads as
+    /// offline. Only IPv6 was being unscoped.
+    @Test("An IPv4 scope is stripped, as a resolve on a real LAN produces one")
+    func ipv4ScopeStripped() {
+        let scoped = NWEndpoint.hostPort(
+            host: .ipv4(IPv4Address("192.168.50.33%en1")!), port: 47989)
+        #expect(HostBrowser.address(of: scoped) == "192.168.50.33")
+    }
+
     @Test("An unresolved service endpoint yields no address")
     func serviceEndpointHasNoAddress() {
         let service = NWEndpoint.service(

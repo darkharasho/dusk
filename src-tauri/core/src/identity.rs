@@ -29,6 +29,28 @@ impl std::fmt::Debug for ClientIdentity {
 }
 
 impl ClientIdentity {
+    /// Mint a fresh identity for a client that has no moonlight-qt to borrow
+    /// one from.
+    ///
+    /// `common_name` is what the certificate calls itself. Nothing checks it
+    /// — the host pins the whole certificate at pairing, not its name — but a
+    /// recognisable one makes a host's paired-client list readable.
+    ///
+    /// Minting is not re-pairing: a client that mints a second identity is a
+    /// second client as far as every host is concerned, and has to pair
+    /// again. So this is called once and the result kept, which is the
+    /// caller's job because only the caller knows what counts as safe
+    /// storage on its platform.
+    pub fn generate(common_name: &str) -> Result<Self, String> {
+        let minted = rcgen::generate_simple_self_signed(vec![common_name.to_string()])
+            .map_err(|err| format!("could not mint a client certificate: {err}"))?;
+        Self::from_parts(
+            minted.cert.pem().into_bytes(),
+            minted.key_pair.serialize_pem().into_bytes(),
+        )
+        .ok_or_else(|| "a freshly minted certificate did not look like one".to_string())
+    }
+
     pub fn from_parts(cert: Vec<u8>, key: Vec<u8>) -> Option<Self> {
         // A half-written store is worse than no store: it would produce a TLS
         // client that fails every handshake rather than falling back to the
@@ -84,6 +106,25 @@ mod tests {
     fn leading_whitespace_does_not_hide_a_header() {
         let padded = [b"\n\n  ".as_slice(), CERT].concat();
         assert!(ClientIdentity::from_parts(padded, KEY.to_vec()).is_some());
+    }
+
+    #[test]
+    fn a_minted_identity_is_usable_and_builds_a_tls_client() {
+        let id = ClientIdentity::generate("dusk-test").expect("a minted identity");
+        // Round-trips the same checks a borrowed identity faces...
+        assert!(ClientIdentity::from_parts(id.cert_pem.clone(), id.key_pem.clone()).is_some());
+        // ...and rustls accepts it, which is the thing that actually matters:
+        // a certificate that parses but will not load is useless.
+        assert!(crate::tls::tls_client(&id).is_some());
+    }
+
+    #[test]
+    fn every_minted_identity_is_a_different_client() {
+        // Minting twice means pairing twice. Worth asserting, because a
+        // caller that re-mints on each launch would silently lose pairing.
+        let a = ClientIdentity::generate("dusk-test").unwrap();
+        let b = ClientIdentity::generate("dusk-test").unwrap();
+        assert_ne!(a.cert_pem, b.cert_pem);
     }
 
     #[test]

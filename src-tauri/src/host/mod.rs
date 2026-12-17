@@ -19,6 +19,10 @@ pub mod pointer_watch;
 pub mod pointer_watch_kwin;
 pub mod screen_mode;
 pub mod service;
+/// Compiled everywhere and called only on Linux, as `screen_mode` is: a
+/// kernel virtual display plus `kscreen-doctor` is the only route to a
+/// stream-sized screen on Wayland.
+pub mod virtual_output;
 pub mod virtual_screen;
 pub mod watchdog;
 

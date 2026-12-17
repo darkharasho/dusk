@@ -10,11 +10,19 @@ rust-version = "1.77"
 name = "dusk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# `core` is the platform-independent half: host records, pairing, the
+# GameStream queries. It is a member rather than a module so a client that
+# cannot host — a phone — can build it without building a tray icon, a
+# service installer and a display driver along with it.
+[workspace]
+members = ["core"]
+
 [build-dependencies]
 serde_json = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+dusk-core = { path = "core" }
 # `tray-icon` because Dusk replaces Sunshine's menu bar item with its own;
 # `image-png` so the tray can be built from the icon already in `icons/`.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }

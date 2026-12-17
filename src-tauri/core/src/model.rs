@@ -131,7 +131,7 @@ pub struct Device {
     /// Separate from the global setting in the snapshot, which is what the
     /// *next* stream will use: the mode is fixed by a launch argument, so
     /// the two differ for the whole of a stream whose setting was changed
-    /// under it. See [`crate::state::Running::free_cursor`].
+    /// under it. See `Running::free_cursor` in the app crate.
     #[serde(default)]
     pub stream_free_cursor: Option<bool>,
     /// The machine answers on its plain port but its pairing port has not

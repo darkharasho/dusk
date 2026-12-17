@@ -78,18 +78,11 @@ pub fn server_key_path(config: Option<&Map<String, Value>>) -> Option<PathBuf> {
     configured_path(config, "pkey", "credentials/cakey.pem")
 }
 
-/// A PEM reduced to a form that compares equal across line endings and hashes
-/// the same everywhere: no `\r`, no trailing whitespace on any line, no
-/// leading or trailing whitespace overall.
-pub fn normalise_pem(pem: &str) -> String {
-    pem.replace('\r', "")
-        .lines()
-        .map(str::trim_end)
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim()
-        .to_string()
-}
+// Pairing by certificate hashes the same PEM text on both ends, and a client
+// has no state file to read, so this moved to `dusk_core::pem`. Re-exported
+// at its old path: comparing Sunshine's stored certificates is still what it
+// is for here.
+pub use dusk_core::pem::normalise_pem;
 
 fn devices(state: &Value) -> Result<Option<&Vec<Value>>, StateFileError> {
     let root = state

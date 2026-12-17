@@ -169,7 +169,7 @@ pub async fn query_http(
 /// against the certificate it is talking to, so the plain-HTTP probe can
 /// never tell paired from unpaired.
 ///
-/// `client` must be one built by [`crate::state::tls_client`] — an ordinary
+/// `client` must be one built by [`crate::tls::tls_client`] — an ordinary
 /// client has no certificate to present and would read as unpaired.
 pub async fn query_https(
     client: &reqwest::Client,

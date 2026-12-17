@@ -1,0 +1,51 @@
+[package]
+name = "dusk-core"
+version = "0.3.65"
+description = "The platform-independent half of Dusk: host records, pairing, and the GameStream queries"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version = "1.77"
+
+[lib]
+name = "dusk_core"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# `preserve_order` keeps Sunshine's state file in its own key order when
+# Dusk rewrites it.
+serde_json = { version = "1", features = ["preserve_order"] }
+quick-xml = "0.36"
+sha2 = "0.10"
+# Each machine's signing key, for vouching to your other machines that a
+# pairing request really comes from one of yours. Already in the tree under
+# rustls.
+ring = "0.17"
+getrandom = "0.2"
+base64 = "0.23.1"
+# Sealing the addresses a machine publishes to its account, so a secret gist
+# holds ciphertext rather than a map of someone's network.
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+
+# rustls rather than the platform TLS stack: both Sunshine's GameStream port
+# and its config API serve self-signed certificates, and client-certificate
+# auth is far easier to drive consistently across every platform with rustls.
+# On iOS this also sidesteps having to reach Security.framework at all.
+[dependencies.reqwest]
+version = "0.12"
+default-features = false
+features = ["rustls-tls", "json", "stream"]
+
+# Direct, because Sunshine's TLS server aborts a resumed handshake and
+# reqwest exposes no way to turn resumption off — see `tls::tls_client`.
+# "ring" must match the provider reqwest's rustls-tls feature pulls in.
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["ring", "std", "tls12"]
+
+[dependencies.rustls-pemfile]
+version = "2"
+
+# A throwaway client certificate for the host's own pairing-port watchdog.
+[dependencies.rcgen]
+version = "0.13"

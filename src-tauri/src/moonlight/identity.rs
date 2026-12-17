@@ -19,56 +19,12 @@
 //! Dusk already holds this keypair, that swap costs nobody a re-pair — which
 //! was the whole point of settling this early.
 
-/// A PEM certificate and its private key, as read from moonlight-qt.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ClientIdentity {
-    pub cert_pem: Vec<u8>,
-    pub key_pem: Vec<u8>,
-}
-
-impl std::fmt::Debug for ClientIdentity {
-    /// Hand-written so a stray `{:?}` cannot put a private key in a log.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClientIdentity")
-            .field("cert_pem", &format_args!("{} bytes", self.cert_pem.len()))
-            .field("key_pem", &"<redacted>")
-            .finish()
-    }
-}
-
-impl ClientIdentity {
-    fn from_parts(cert: Vec<u8>, key: Vec<u8>) -> Option<Self> {
-        // A half-written store is worse than no store: it would produce a TLS
-        // client that fails every handshake rather than falling back to the
-        // plain-HTTP probe.
-        if !starts_with_pem(&cert, b"-----BEGIN CERTIFICATE-----") {
-            return None;
-        }
-        if !looks_like_private_key(&key) {
-            return None;
-        }
-        Some(Self {
-            cert_pem: cert,
-            key_pem: key,
-        })
-    }
-}
-
-fn starts_with_pem(bytes: &[u8], header: &[u8]) -> bool {
-    let start = bytes
-        .iter()
-        .position(|b| !b.is_ascii_whitespace())
-        .unwrap_or(bytes.len());
-    bytes[start..].starts_with(header)
-}
-
-/// Moonlight has written both `PRIVATE KEY` and `RSA PRIVATE KEY` over its
-/// lifetime depending on the OpenSSL it was built against.
-fn looks_like_private_key(bytes: &[u8]) -> bool {
-    starts_with_pem(bytes, b"-----BEGIN PRIVATE KEY-----")
-        || starts_with_pem(bytes, b"-----BEGIN RSA PRIVATE KEY-----")
-        || starts_with_pem(bytes, b"-----BEGIN EC PRIVATE KEY-----")
-}
+// The type and the "is this a usable pair of blobs" checks moved to
+// `dusk_core::identity`: the host binds a pairing to exactly these bytes,
+// so a client that mints its own identity rather than reading
+// moonlight-qt's must agree on what counts as one. Reading *this*
+// platform's QSettings store is what stays here.
+pub use dusk_core::identity::ClientIdentity;
 
 /// Read the identity `client` is using, if it has one yet.
 ///

@@ -10,12 +10,12 @@ use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 
 use sha2::{Digest, Sha256};
 
-use crate::install::download::hex;
-use crate::sunshine::state_file::normalise_pem;
+use crate::hex::hex;
+use crate::pem::normalise_pem;
 
 /// What a pairing proof signs. Versioned and prefixed so a signature made
 /// for this can never be mistaken for one made for anything else.
-pub(crate) fn pair_message(pin: &str) -> Vec<u8> {
+pub fn pair_message(pin: &str) -> Vec<u8> {
     format!("dusk-pair-v1\n{pin}").into_bytes()
 }
 
@@ -23,13 +23,13 @@ pub(crate) fn pair_message(pin: &str) -> Vec<u8> {
 /// itself. Names the machine asked, so the request cannot be replayed to
 /// another, when it was made, so it cannot be replayed later, and whether
 /// the asker is streaming from it, which lets the request end that stream.
-pub(crate) fn update_message(host_machine: &str, at: u64, streaming: bool) -> Vec<u8> {
+pub fn update_message(host_machine: &str, at: u64, streaming: bool) -> Vec<u8> {
     format!("dusk-update-v1\n{host_machine}\n{at}\n{streaming}").into_bytes()
 }
 
 /// A certificate's sha256, taken over its normalised PEM so line endings
 /// never make the same certificate look like another.
-pub(crate) fn sha256_hex(pem: &str) -> String {
+pub fn sha256_hex(pem: &str) -> String {
     hex(Sha256::digest(normalise_pem(pem).as_bytes()).as_ref())
 }
 

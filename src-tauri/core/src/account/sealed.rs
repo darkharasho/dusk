@@ -45,7 +45,7 @@ use ring::{aead, hkdf};
 use serde::{Deserialize, Serialize};
 use x25519_dalek::{PublicKey, StaticSecret};
 
-use crate::install::download::hex;
+use crate::hex::hex;
 
 /// What the sender publishes: one throwaway public key, and one box per
 /// machine that was able to receive it.

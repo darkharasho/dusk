@@ -14,7 +14,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -23,26 +23,11 @@ use crate::install::embedded;
 /// Passed by the sign-in entry, so a Dusk started that way knows it was.
 pub const BACKGROUND_ARG: &str = "--background";
 
-/// The two startup choices Dusk keeps itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Prefs {
-    /// Opened at sign-in, go straight to the tray instead of showing the
-    /// window.
-    pub start_in_background: bool,
-    /// Closing the window hides it and leaves Dusk in the tray, rather than
-    /// quitting.
-    pub close_to_tray: bool,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self {
-            start_in_background: true,
-            close_to_tray: true,
-        }
-    }
-}
+// The two stored startup choices moved to `dusk_core::prefs`: `Store`
+// persists them and `Store` has to load on a platform with no tray and no
+// sign-in entry. Whether Dusk opens at sign-in is still read back from the
+// OS entry below, which is host-side and stays here.
+pub use dusk_core::prefs::Prefs;
 
 /// What the Settings screen shows.
 #[derive(Debug, Clone, Serialize)]

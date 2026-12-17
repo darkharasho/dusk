@@ -314,10 +314,8 @@ mod tests {
         assert_eq!(pairings, current);
 
         // Kept across launches.
-        let stored = crate::store::Store {
-            retired_certs: certs.clone(),
-            ..Default::default()
-        };
+        let mut stored = crate::store::Store::default();
+        stored.retired_certs = certs.clone();
         let reread: crate::store::Store =
             serde_json::from_str(&serde_json::to_string(&stored).unwrap()).unwrap();
         assert_eq!(reread.retired_certs, certs);

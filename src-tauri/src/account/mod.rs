@@ -16,9 +16,10 @@
 //! holds is a secret gist of machine names and public keys — see
 //! [`github`].
 
-pub mod github;
-pub mod keys;
-pub mod sealed;
+// The keys, the sealed payloads and the GitHub calls are platform-independent
+// and live in `dusk-core`; only the poll loop and the state it shares are
+// here. Re-exported at their old paths so call sites read unchanged.
+pub use dusk_core::account::{github, keys, sealed};
 
 use std::collections::HashMap;
 use std::sync::Arc;

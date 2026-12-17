@@ -22,7 +22,7 @@ pub struct ManualEntry {
 #[serde(default)]
 pub struct Store {
     pub manual: Vec<ManualEntry>,
-    pub startup: crate::startup::Prefs,
+    pub startup: crate::prefs::Prefs,
     /// Let a machine that is not on this one's GitHub account pair with it:
     /// another person's Dusk by an Allow press here, anything else by a PIN.
     /// Off by default, because both need someone at this machine, and your
@@ -128,7 +128,7 @@ pub struct Store {
     /// watching: the virtual display on Windows, once the driver is
     /// installed, and the real output resized or scaled on Linux. Keeps its
     /// old name so an existing settings file still reads. See
-    /// [`crate::host::virtual_screen`].
+    /// `host::virtual_screen` in the app crate.
     pub virtual_screen: bool,
     /// Text copied on either machine during a stream can be pasted on the
     /// other. An enum rather than a `bool` so a missing field, from a fresh
@@ -429,7 +429,7 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-pub(crate) fn write_atomically(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub fn write_atomically(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
 
     let tmp = temp_beside(path);
@@ -487,10 +487,7 @@ fn temp_beside(path: &Path) -> PathBuf {
     let mut nonce = [0u8; 8];
     getrandom::getrandom(&mut nonce).expect("the system would not supply randomness");
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(
-        ".{}.dusk-tmp",
-        crate::install::download::hex(&nonce)
-    ));
+    tmp.push(format!(".{}.dusk-tmp", crate::hex::hex(&nonce)));
     PathBuf::from(tmp)
 }
 
@@ -500,14 +497,14 @@ pub fn store_path(config_dir: &Path) -> PathBuf {
 
 /// This machine's bundle identifier, which is the directory the settings
 /// live under. Pinned here to match `tauri.conf.json`.
-pub(crate) const IDENTIFIER: &str = "dev.dusk.app";
+pub const IDENTIFIER: &str = "dev.dusk.app";
 
 /// Where the settings live, worked out without asking Tauri.
 ///
 /// The CLI runs before Tauri starts, so `app.path().app_config_dir()` is not
 /// available to it — and this **must** give the same answer that does. The
 /// day the two disagree, one of them writes a setting where the other never
-/// looks: exactly the failure [`crate::secrets`] argues about, and the
+/// looks: exactly the failure `secrets` in the app crate argues about, and the
 /// reason the window checks this against Tauri's own answer at startup
 /// rather than trusting that they agree. `None` when the home directory
 /// cannot be found, which is a machine nothing can be stored on anyway.

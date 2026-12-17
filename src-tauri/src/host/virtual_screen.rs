@@ -67,6 +67,25 @@ pub const MODES: &[(u32, u32)] = &[
     (2880, 1864),
     (3024, 1964),
     (3456, 2234),
+    // iPads. A tablet watching a desktop is the shape nothing else here
+    // covers: the nearest listed mode for an 11-inch iPad was 2256x1504,
+    // which is 3:2 against the iPad's 1.43 and so streams with bars on a
+    // device whose whole appeal is that the desktop fills it.
+    (2048, 1536),
+    (2266, 1488),
+    (2360, 1640),
+    (2388, 1668),
+    (2420, 1668),
+    (2732, 2048),
+    (2752, 2064),
+    // iPhones, which are 19.5:9 and were otherwise offered 16:9 or an
+    // ultrawide mode — the first bars a phone, the second crops it.
+    (2532, 1170),
+    (2556, 1179),
+    (2622, 1206),
+    (2778, 1284),
+    (2796, 1290),
+    (2868, 1320),
 ];
 
 /// Refresh rates offered at every size. Sunshine sets the client's frame
@@ -630,7 +649,10 @@ mod tests {
 
     #[test]
     fn a_shape_with_nothing_listed_gets_the_largest_that_fits() {
-        assert_eq!(best_mode((2048, 1536), MODES), Some((1920, 1200)));
+        // 5:4, which nothing here is: the old square monitors predate every
+        // shape in the list. This was 2048x1536 until the iPads were added,
+        // and 4:3 stopped being an unlisted shape.
+        assert_eq!(best_mode((1280, 1024), MODES), Some((1280, 800)));
     }
 
     #[test]
@@ -715,5 +737,56 @@ mod tests {
         assert!(s.contains(r"/restart-device 'ROOT\DISPLAY\0000'"));
         assert!(s.contains("Disable-PnpDevice"));
         assert!(s.starts_with("$ErrorActionPreference = 'Stop'"));
+    }
+
+    /// Every current iPad and iPhone gets a mode of its own shape.
+    ///
+    /// Dusk on a phone or tablet is remote desktop more than it is gaming,
+    /// and a desktop that does not fill the panel is the whole feature
+    /// missing. Before these sizes were listed, an 11-inch iPad was offered
+    /// 2256x1504 — 3:2 against its 1.43 — and an iPhone 15 Pro was offered
+    /// 1920x1080, which is 16:9 against its 19.5:9.
+    ///
+    /// Checked as "same shape", not "exactly equal": a mode of the right
+    /// shape scales without bars, which is what matters.
+    #[test]
+    fn a_phone_or_tablet_is_offered_its_own_shape() {
+        let devices = [
+            ("iPhone 15/16 Pro", (2556, 1179)),
+            ("iPhone 15/16 Pro Max", (2796, 1290)),
+            ("iPhone 16 Pro", (2622, 1206)),
+            ("iPad Pro 11 (M2)", (2388, 1668)),
+            ("iPad Pro 11 (M4)", (2420, 1668)),
+            ("iPad Pro 13 (M4)", (2752, 2064)),
+            ("iPad Air 11", (2360, 1640)),
+            ("iPad mini 7", (2266, 1488)),
+        ];
+        for (name, want) in devices {
+            let got = best_mode(want, MODES).unwrap_or_else(|| panic!("{name}: nothing offered"));
+            let (a, b) = (
+                u64::from(got.0) * u64::from(want.1),
+                u64::from(got.1) * u64::from(want.0),
+            );
+            assert!(
+                a.abs_diff(b) * 100 <= a.max(b),
+                "{name}: {want:?} was offered {got:?}, which is a different shape"
+            );
+        }
+    }
+
+    /// The modes above are only reachable once the driver has reread its
+    /// list, which happens when its device restarts. An install that had the
+    /// setting on before these were added keeps the old list until it is
+    /// turned off and on again.
+    #[test]
+    fn the_listed_modes_are_what_the_driver_is_given() {
+        let xml = with_modes(None);
+        let listed = listed_modes(&xml);
+        for mode in MODES {
+            assert!(
+                listed.contains(mode),
+                "{mode:?} was not written to the driver"
+            );
+        }
     }
 }

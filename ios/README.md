@@ -99,12 +99,29 @@ closest size its display can manage. `DeviceScreen.nativePixels` supplies the
 panel's real pixels — `UIScreen.bounds` is points, and telling a host 393×852
 would get a stream scaled to a tenth of an iPhone's panel.
 
-**The catch, measured rather than assumed:** the host only matches the
-asker's screen when `virtual_screen` is turned on in its Dusk settings. With
-it off, `peer::display_answer` returns the host's own monitor and ignores
-what the client asked for. Both test machines answered 3440×1440 — the
-monitor — to an iPhone's 2556×1179 (2.17:1) and an iPad's 2388×1668 (1.43:1)
-alike. So the virtual display is not a nicety here; it is the feature.
-
-It also asks the **Dusk** on the host, not Sunshine, so a host without Dusk
+It asks the **Dusk** on the host, not Sunshine, so a host without Dusk
 cannot answer.
+
+### Whether the host can actually do it
+
+Measured rather than assumed, and this is the real constraint — it is a
+*host* capability, not something the client can fix:
+
+| Host | Can size a stream to a phone or tablet? |
+|---|---|
+| Windows + virtual display driver | Yes, to any mode in `virtual_screen::MODES` |
+| Linux on X11 | Yes, to **any** size — it scales the framebuffer rather than driving the panel |
+| Linux on Wayland | **No.** `screen_mode::offer_for` returns `None` before `xrandr` is asked |
+| macOS | **No.** `enable` answers "This machine cannot give a stream a screen of its own size." |
+
+And in every case it only happens when `virtual_screen` is switched on; with
+it off `peer::display_answer` returns the host's own monitor and ignores what
+the client asked. Both test machines answered 3440×1440 — the monitor — to an
+iPhone's 2.17:1 and an iPad's 1.43:1 alike.
+
+`MODES` now lists the current iPad and iPhone panels. Before that, the
+closest mode for an 11-inch iPad was 2256×1504 — 3:2 against its 1.43 — so
+every tablet streamed with bars, which is the whole feature missing. A
+Windows host that already had the setting on keeps its old list until the
+setting is turned off and on again, because the driver only rereads it when
+its device restarts.

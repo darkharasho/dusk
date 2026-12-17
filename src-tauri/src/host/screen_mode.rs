@@ -67,18 +67,32 @@
 //!   `Plan::Scaled` exists to not do, and on Wayland there is no framebuffer
 //!   to scale instead.
 //!
-//! What *would* work is a virtual display at the kernel level — `vkms` or
-//! `evdi`, both shipped on Bazzite and neither loaded by default. That is a
-//! real second output KWin would arrange and the portal would capture, which
-//! makes it the Wayland twin of Windows' driver rather than a variation on
-//! this file. The capture side is already favourable: `capture = kwin` goes
-//! through PipeWire with DMA-BUF buffers, so it is compositor-mediated and
-//! would see such an output — a KMS capture would not.
+//! What works instead is a virtual display at the kernel level, and this has
+//! been run against the real compositor rather than reasoned about:
 //!
-//! It is unproven. Loading either module needs root, so whether KWin adopts
-//! the output, whether Plasma leaves it enabled, and what the software
-//! composition costs are all open questions, and none of them should be
-//! guessed at here.
+//! - `modprobe vkms` — in-tree, and shipped on Bazzite along with `evdi`,
+//!   neither loaded by default. KWin adopts the output immediately, as
+//!   `Virtual-1`, and parks it beside the physical screens.
+//! - `kscreen-doctor output.<id>.addCustomMode.<w>.<h>.<mHz>.reduced` then
+//!   adds a mode of any shape. Asked for 2388x1668 and 2556x1179 — an iPad
+//!   Pro 11 and an iPhone 15 Pro — it produced 2384x1668 and 2552x1179,
+//!   snapped to a multiple of 8. That is 0.17% and 0.15% off the true panel
+//!   shapes, inside [`super::virtual_screen::best_mode`]'s 1% tolerance, so
+//!   they count as the same shape and stream without bars.
+//!
+//! A custom mode is safe *here* and not on a physical output for the reason
+//! the rest of this module turns on: there is no panel behind it to drive
+//! out of range, so the failure that `Plan::Scaled` exists to avoid cannot
+//! happen. The capture side suits it too — `capture = kwin` goes through
+//! PipeWire with DMA-BUF buffers, so it is compositor-mediated and sees a
+//! virtual output where a KMS capture would not.
+//!
+//! Still unmeasured, and worth knowing before building on this: what the
+//! software composition of that output costs, whether Plasma leaves it
+//! enabled across a session, and — the practical trap — that **Sunshine's
+//! `output_name` is an index**. A virtual output appearing can change which
+//! screen a *new* stream captures, so whatever turns this on has to pin
+//! Sunshine to a name rather than leave it on `0`.
 //!
 //! Only Linux calls any of this, but it is compiled everywhere on purpose:
 //! reading `xrandr` output and merging Sunshine's prep commands are plain

@@ -22,8 +22,10 @@ pub const STATE: &str = r#"{
     ]
   }
 }"#;
-pub const SERVER_CERT: &str = "-----BEGIN CERTIFICATE-----\nSERVER\n-----END CERTIFICATE-----\n";
-pub const CLIENT_CERT: &str = "-----BEGIN CERTIFICATE-----\nCLIENT\n-----END CERTIFICATE-----\n";
+// The same two the protocol tests in `dusk-core` use. `Dir::new` writes
+// `SERVER_CERT` to a throwaway `cacert.pem` that those tests read back, so
+// both crates must mean the same bytes by it.
+pub use dusk_core::cert_pairing::fixtures::{CLIENT_CERT, SERVER_CERT};
 
 /// A host config directory of its own, removed when the test ends.
 pub struct Dir(pub PathBuf);

@@ -16,6 +16,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 quick-xml = "0.36"
 sha2 = "0.10"
+# Asking another Dusk to pair is newline-delimited JSON over TCP, so the
+# connecting half needs a socket and a timeout and nothing else.
+tokio = { version = "1", features = ["macros", "sync", "time", "net", "io-util"] }
+# What this machine calls itself, which is what the other end shows the
+# person being asked to pair.
+gethostname = "0.5"
 # Each machine's signing key, for vouching to your other machines that a
 # pairing request really comes from one of yours. Already in the tree under
 # rustls.

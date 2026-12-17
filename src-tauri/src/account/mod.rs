@@ -19,7 +19,7 @@
 // The keys, the sealed payloads and the GitHub calls are platform-independent
 // and live in `dusk-core`; only the poll loop and the state it shares are
 // here. Re-exported at their old paths so call sites read unchanged.
-pub use dusk_core::account::{github, keys, sealed};
+pub use dusk_core::account::{github, keys, sealed, Proof};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -98,14 +98,6 @@ pub enum Membership {
     SignedOut,
     /// The ids of the machines the account lists.
     Machines(std::collections::HashSet<String>),
-}
-
-/// What a signed pairing request carries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Proof {
-    pub account: u64,
-    pub machine: String,
-    pub signature: String,
 }
 
 /// Everything kept in the keystore, as one entry so signing in costs one

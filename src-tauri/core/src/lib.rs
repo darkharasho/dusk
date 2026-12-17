@@ -18,9 +18,11 @@
 
 pub mod account;
 pub mod applist;
+pub mod cert_pairing;
 pub mod hex;
 pub mod identity;
 pub mod model;
+pub mod peer;
 pub mod pem;
 pub mod prefs;
 pub mod serverinfo;

@@ -47,6 +47,39 @@
 //! Not done: the client's frame rate is ignored, so a mode is chosen by
 //! size and keeps whatever rate `xrandr` picks first for it.
 //!
+//! # Why Wayland is ruled out, and what it would take
+//!
+//! [`available`] refuses a Wayland session outright. That is not caution
+//! about `xrandr` alone — there is currently no route to this on KDE
+//! Wayland at all. Measured against Bazzite running KWin 6.8.4, with
+//! Sunshine on `capture = kwin`:
+//!
+//! - **KWin exposes no output management on D-Bus.** `/KWin` has
+//!   `activeOutputName` to read and nothing to set; the rest of the tree is
+//!   `VirtualDesktopManager` — virtual *desktops*, not outputs —
+//!   `ScreenShot2`, and `Effect/OutputLocator1`.
+//! - **`kwin_wayland --virtual` and `--output-count` are startup flags** for
+//!   nested, windowed mode. Neither reaches a compositor already running the
+//!   session.
+//! - **A custom mode on the physical output is the trap this module already
+//!   avoids on X11.** `kscreen-doctor` does carry `addCustomMode`, but
+//!   pointing a panel at a size it has no mode for is exactly what
+//!   `Plan::Scaled` exists to not do, and on Wayland there is no framebuffer
+//!   to scale instead.
+//!
+//! What *would* work is a virtual display at the kernel level — `vkms` or
+//! `evdi`, both shipped on Bazzite and neither loaded by default. That is a
+//! real second output KWin would arrange and the portal would capture, which
+//! makes it the Wayland twin of Windows' driver rather than a variation on
+//! this file. The capture side is already favourable: `capture = kwin` goes
+//! through PipeWire with DMA-BUF buffers, so it is compositor-mediated and
+//! would see such an output — a KMS capture would not.
+//!
+//! It is unproven. Loading either module needs root, so whether KWin adopts
+//! the output, whether Plasma leaves it enabled, and what the software
+//! composition costs are all open questions, and none of them should be
+//! guessed at here.
+//!
 //! Only Linux calls any of this, but it is compiled everywhere on purpose:
 //! reading `xrandr` output and merging Sunshine's prep commands are plain
 //! text handling, and the tests for them are worth running on whichever

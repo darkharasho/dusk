@@ -194,21 +194,14 @@ pub async fn enable(
     api.restart(credentials).await.map_err(|e| e.to_string())
 }
 
-/// Put the host's own screens back.
-pub async fn disable(
-    api: &crate::sunshine::SunshineApi,
-    credentials: &crate::sunshine::Credentials,
-) -> Result<(), String> {
-    clear_config(api, credentials).await?;
-    api.restart(credentials).await.map_err(|e| e.to_string())?;
-    kscreen::disable_output()
-}
-
 /// Unpin Sunshine, without restarting.
 ///
-/// Split from [`disable`] for the same reason `screen_mode::clear_config`
-/// is: turning both mechanisms off should cost one restart, not two, and
-/// each restart drops whatever is streaming.
+/// The whole of turning this mechanism off, bar the restart and parking the
+/// output — [`super::virtual_screen::disable`] owns both, because it turns
+/// *both* Linux mechanisms off and each restart drops whatever is
+/// streaming. As in `screen_mode`, there is deliberately no `disable` here
+/// to pair with [`enable`]: one existed and became unreachable as soon as
+/// the two were composed, which only the Linux build noticed.
 ///
 /// Sunshine is unpinned before the output is parked, never after. While it
 /// is still pinned to an output that has gone, a stream started in between

@@ -638,20 +638,14 @@ pub async fn enable(
     api.restart(credentials).await.map_err(|e| e.to_string())
 }
 
-pub async fn disable(
-    api: &crate::sunshine::SunshineApi,
-    credentials: &crate::sunshine::Credentials,
-) -> Result<(), String> {
-    clear_config(api, credentials).await?;
-    api.restart(credentials).await.map_err(|e| e.to_string())
-}
-
 /// Take the prep command out and put the screen back, without restarting.
 ///
-/// Split from [`disable`] so a caller turning *both* Linux mechanisms off
-/// can do it with one restart rather than two — see
-/// [`super::virtual_screen::disable`]. Restarting the host twice is not just
-/// slow: each one drops whatever is streaming.
+/// The whole of turning this mechanism off, bar the restart.
+/// [`super::virtual_screen::disable`] owns that, because it turns *both*
+/// Linux mechanisms off and two restarts is not merely slow — each one drops
+/// whatever is streaming. There is deliberately no `disable` here to pair
+/// with [`enable`]: one existed, did its own restart, and became unreachable
+/// the moment the two were composed.
 pub(super) async fn clear_config(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,

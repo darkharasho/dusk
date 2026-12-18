@@ -1,0 +1,171 @@
+name: iOS
+
+# The phone app: the phone build of the UI inside a Capacitor shell, with
+# `dusk-core` reached through `dusk-ffi` and `DuskKit`.
+#
+# Modelled on Duel Binder's, including the two things that cost it real time:
+# the archive is built *unsigned* and signed only at export, and the whole job
+# degrades to a simulator build when the App Store Connect secrets are absent
+# rather than failing. See the steps for why.
+#
+# `release.yml` is the desktop. This is separate because it needs an iOS SDK
+# and nothing it builds goes in a desktop release.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "src/phone/**"
+      - "ios/**"
+      - "src-tauri/core/**"
+      - "src-tauri/ffi/**"
+      - "capacitor.config.ts"
+      - "vite.phone.config.ts"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: Build (iOS)
+    # Xcode 27 (iOS 27 SDK) is only on the xcode-27 image, not on macos-26.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      PROJECT: ios/App/App.xcodeproj
+
+    steps:
+      # Pinned so a new runner default does not change the SDK under us.
+      - name: Use Xcode 27.2 (iOS 27.2 SDK)
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Every Apple target the XCFramework carries. The simulator slice is fat
+      # (arm64 + x86_64): with arm64 alone, a build that does not pin ARCHS
+      # fails to link on any Mac that asks for x86_64.
+      - name: Rust, with the Apple targets
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          rustc --version
+
+      - name: Build the Rust library
+        run: src-tauri/ffi/build-xcframework.sh
+
+      # The Rust and Swift below the bridge, checked before anything is built
+      # on top of it. The Swift tests link the macOS library, so it is built
+      # first; they are the only place DuskKit is exercised at all.
+      - name: Test the core and the bridge
+        run: |
+          cd src-tauri && cargo test -p dusk-core -p dusk-ffi && cd ..
+          cargo build --manifest-path src-tauri/Cargo.toml -p dusk-ffi --release
+          cd ios/DuskKit && swift test
+
+      - name: Build the phone UI
+        run: npm run build:phone
+
+      - name: Sync Capacitor
+        run: npx cap sync ios
+
+      # After `cap sync`, which rewrites CapApp-SPM/Package.swift and can drop
+      # anything added by hand. The script is idempotent.
+      - name: Wire DuskKit into the project
+        run: |
+          gem install --user-install xcodeproj --no-document
+          ruby scripts/wire-ios-project.rb
+
+      - name: Check for signing secrets
+        id: secrets
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$KEY" ] && [ -n "$TEAM_ID" ] \
+            && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              echo "::warning::App Store Connect secrets aren't set: building for the simulator only, nothing is uploaded."
+            fi
+          fi
+
+      # Proves the app compiles and links without an account in the loop,
+      # which is what a pull request needs and all a fork can do.
+      - name: Compile for the simulator (unsigned)
+        if: steps.secrets.outputs.sign == 'false'
+        run: |
+          xcodebuild -project "$PROJECT" -scheme App -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Archive, sign and upload to App Store Connect
+        id: upload
+        if: steps.secrets.outputs.sign == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s' "$KEY" > "$KEY_PATH"
+          AUTH=(-allowProvisioningUpdates
+            -authenticationKeyPath "$KEY_PATH"
+            -authenticationKeyID "$KEY_ID"
+            -authenticationKeyIssuerID "$ISSUER_ID")
+          VERSION=$(node -p "require('./package.json').version")
+          ARCHIVE="$RUNNER_TEMP/App.xcarchive"
+
+          # Archive unsigned and sign only at export. Signing the archive
+          # mints a new Apple Development certificate on every fresh runner,
+          # and an account hits Apple's certificate limit surprisingly fast —
+          # Duel Binder's did.
+          xcodebuild -project "$PROJECT" -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            archive
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
+          rm -f "$KEY_PATH"
+
+      - name: Shipped
+        if: steps.upload.outcome == 'success'
+        run: |
+          echo "::notice::TestFlight has $(node -p "require('./package.json').version")+$GITHUB_RUN_NUMBER"

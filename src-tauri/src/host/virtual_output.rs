@@ -34,6 +34,28 @@
 //! 2384x1668 comes back. That is 0.17% off, which
 //! [`super::virtual_screen::best_mode`] counts as the same shape, so it
 //! streams without bars.
+//!
+//! # Proved by streaming it
+//!
+//! An iPad Pro 11 mode on the virtual output, Sunshine pinned to it, and
+//! Moonlight connected from another machine:
+//!
+//! ```text
+//! [kwingrab] Screencasting output name Virtual-1 position 6880x0 resolution 2384x1668
+//! [pipewire] Streaming display 'Virtual-1' offset: 6880x0 resolution: 2384x1668
+//! ```
+//!
+//! Two things that settles. **Sunshine's `output_name` takes a name**, not
+//! only the index it ships with — which matters, because an index would move
+//! the moment this output appears. And **vkms is cheap enough**: compositing
+//! and encoding 2384x1668 cost `kwin_wayland` 0.5-5% of a core, Sunshine
+//! under 3%, and the GPU 2-3% with 8-9% of its encoder. Software
+//! composition was the open worry and it is not one, so `evdi` stays a
+//! fallback rather than the plan.
+//!
+//! The mode is 60Hz, so a client asking for more is told the pacing is
+//! disabled and gets 60. That is the right trade for a desktop being read
+//! and the wrong one for a game, which is a reason this is opt-in.
 
 // Only Linux calls any of this, but it is compiled everywhere for the reason
 // `screen_mode` gives beside it: reading `kscreen-doctor` output is plain

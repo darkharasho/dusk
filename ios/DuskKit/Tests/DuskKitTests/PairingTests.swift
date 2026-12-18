@@ -52,3 +52,95 @@ struct PairingTests {
         }
     }
 }
+
+@Suite("Remembering paired hosts")
+struct PairedHostsTests {
+    @Test("A paired host is remembered by Sunshine's id, not its address")
+    func pairedHostsAreKeyedById() throws {
+        let hosts = PairedHosts(store: EphemeralPairedHostStore())
+        try hosts.remember(uniqueID: "TOWER", certPem: "cert", name: "tower")
+        #expect(try hosts.isPaired("TOWER"))
+        #expect(try !hosts.isPaired("OTHER"))
+        // Keyed by the machine, so a host that moved address is still known.
+        #expect(try hosts.certificate(for: "TOWER") == "cert")
+    }
+
+    @Test("Remembering the same machine twice updates rather than duplicates")
+    func rememberingTwiceUpdates() throws {
+        let hosts = PairedHosts(store: EphemeralPairedHostStore())
+        try hosts.remember(uniqueID: "TOWER", certPem: "old", name: "tower")
+        try hosts.remember(uniqueID: "TOWER", certPem: "new", name: "tower-renamed")
+        #expect(try hosts.all().count == 1)
+        // A host that minted a new certificate is the same machine.
+        #expect(try hosts.certificate(for: "TOWER") == "new")
+    }
+
+    @Test("Forgetting a machine leaves the others alone")
+    func forgettingIsNarrow() throws {
+        let hosts = PairedHosts(store: EphemeralPairedHostStore())
+        try hosts.remember(uniqueID: "A", certPem: "a", name: "a")
+        try hosts.remember(uniqueID: "B", certPem: "b", name: "b")
+        try hosts.forget("A")
+        #expect(try !hosts.isPaired("A"))
+        #expect(try hosts.isPaired("B"))
+    }
+
+    /// The failure this guards: a second pairing attempt mints a second
+    /// identity, the host files it as a different client, and the first
+    /// pairing is dead with nothing said.
+    @Test("Pairing twice reuses the stored identity")
+    func pairingTwiceReusesTheStoredIdentity() async throws {
+        let store = EphemeralIdentityStore()
+        let dusk = Dusk()
+        let a = try await store.loadOrCreate(using: dusk, commonName: "t")
+        let b = try await store.loadOrCreate(using: dusk, commonName: "t")
+        #expect(a.uniqueID == b.uniqueID)
+        #expect(a.certPem == b.certPem)
+    }
+}
+
+@Suite("What a card remembers")
+struct RememberedPairingTests {
+    @Test("A machine that answers is checked against the stored list")
+    @MainActor
+    func answeringMachineIsCheckedAgainstTheList() throws {
+        let store = EphemeralPairedHostStore()
+        let known = PairedHosts(store: store)
+        try known.remember(uniqueID: "TOWER", certPem: "c", name: "tower")
+
+        let registry = HostRegistry(identity: nil, known: known)
+        registry.add(address: "192.168.1.50")
+        #expect(registry.machines[0].pairedBefore == false)
+
+        registry.apply(
+            .success(
+                Host(
+                    uniqueID: "TOWER", hostname: "tower", rttMs: 3, pairing: .unknown,
+                    activity: .idle,
+                    details: .init(hostname: "tower", mac: nil, appVersion: nil, localIp: nil),
+                    authenticated: false)), to: "192.168.1.50")
+        // A plain probe cannot say whether the host still trusts us, but the
+        // device remembers pairing with it, which is a separate claim.
+        #expect(registry.machines[0].pairedBefore)
+        #expect(registry.machines[0].pairing == .unknown)
+    }
+
+    @Test("Going offline does not unremember a pairing")
+    @MainActor
+    func offlineKeepsWhatWasRemembered() throws {
+        let known = PairedHosts(store: EphemeralPairedHostStore())
+        try known.remember(uniqueID: "TOWER", certPem: "c", name: "tower")
+        let registry = HostRegistry(identity: nil, known: known)
+        registry.add(address: "192.168.1.50")
+        registry.apply(
+            .success(
+                Host(
+                    uniqueID: "TOWER", hostname: "tower", rttMs: 3, pairing: .paired,
+                    activity: .idle,
+                    details: .init(hostname: "tower", mac: nil, appVersion: nil, localIp: nil),
+                    authenticated: true)), to: "192.168.1.50")
+        registry.apply(.failure(DuskError.failed("unreachable")), to: "192.168.1.50")
+        #expect(registry.machines[0].pairing == .unknown, "the host's claim is now stale")
+        #expect(registry.machines[0].pairedBefore, "what this device remembers is not")
+    }
+}

@@ -20,6 +20,19 @@ public struct Machine: Identifiable, Sendable, Equatable {
     public var pairing: Host.Pairing
     public var activity: Host.Activity
     public var details: Host.Details?
+    /// Whether this device has paired with this machine before.
+    ///
+    /// Read from the stored list once the machine has said who it is, which
+    /// is why it cannot precede the *first* probe: the key is Sunshine's
+    /// `uniqueid` and that only arrives with an answer. What it saves is the
+    /// TLS round trip — a plain probe reports pairing as `unknown`, and a
+    /// grid that showed every machine as unpaired until the TLS probe landed
+    /// would read as broken.
+    ///
+    /// Deliberately *not* folded into `pairing`. Only the host can say
+    /// whether it still trusts this certificate, and it may have forgotten
+    /// it; this is what the device remembers, which is a different claim.
+    public var pairedBefore: Bool = false
 
     public enum Reachability: Sendable, Equatable {
         case online(rttMs: UInt32)
@@ -54,15 +67,22 @@ public final class HostRegistry {
     private let dusk: Dusk
     private let browser: HostBrowser
     private let identity: Identity?
+    private let known: PairedHosts?
     private var pollTask: Task<Void, Never>?
 
     /// `identity` nil means plain probes only: hosts will report their
     /// pairing as `.unknown`, because Sunshine tells everyone the same thing
     /// over plain HTTP.
-    public init(dusk: Dusk = Dusk(), browser: HostBrowser = HostBrowser(), identity: Identity?) {
+    public init(
+        dusk: Dusk = Dusk(),
+        browser: HostBrowser = HostBrowser(),
+        identity: Identity?,
+        known: PairedHosts? = nil
+    ) {
         self.dusk = dusk
         self.browser = browser
         self.identity = identity
+        self.known = known
     }
 
     /// Browse, and keep probing whatever is found until cancelled.
@@ -161,6 +181,11 @@ public final class HostRegistry {
             machines[i].pairing = host.pairing
             machines[i].activity = host.activity
             machines[i].details = host.details
+            // Once it has said who it is, the stored list can answer whether
+            // this device has paired with it before.
+            if let uniqueID = host.uniqueID, let known {
+                machines[i].pairedBefore = (try? known.isPaired(uniqueID)) ?? false
+            }
         case .failure(let error):
             let why =
                 if case DuskError.failed(let text) = error { text } else { "\(error)" }
@@ -170,6 +195,8 @@ public final class HostRegistry {
             // the kind of lie a grid should not tell.
             machines[i].pairing = .unknown
             machines[i].activity = .unknown
+            // `pairedBefore` is left as it was: what this device remembers
+            // does not stop being true because the machine went away.
         }
     }
 

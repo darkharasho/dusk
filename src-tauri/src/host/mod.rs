@@ -10,6 +10,9 @@ use async_trait::async_trait;
 use crate::model::{HostCapabilities, HostPlatform, HostState, HostStatus};
 use crate::sunshine::Credentials;
 
+/// Driving `kscreen-doctor`. Separate from `virtual_output` so it can be
+/// compiled and run against a real KDE box without the rest of Dusk.
+pub mod kscreen;
 pub mod mock;
 pub mod platform;
 pub mod pointer_intent;

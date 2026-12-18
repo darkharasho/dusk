@@ -447,7 +447,7 @@ pub async fn disable(
     let restarted = api.restart(credentials).await.map_err(|e| e.to_string());
     // The output is parked after the restart, so Sunshine is already
     // unpinned by the time it goes.
-    let parked = super::virtual_output::disable_output();
+    let parked = super::kscreen::disable_output();
     wayland.and(x11).and(restarted).and(parked)
 }
 
@@ -507,7 +507,7 @@ pub fn offer_for(want: (u32, u32)) -> Option<(u32, u32)> {
     #[cfg(target_os = "linux")]
     {
         if super::virtual_output::available() {
-            return super::virtual_output::offer(want)
+            return super::kscreen::offer(want)
                 .map_err(|err| eprintln!("dusk: could not size the virtual display: {err}"))
                 .ok();
         }

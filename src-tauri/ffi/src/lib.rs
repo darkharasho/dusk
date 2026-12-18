@@ -203,6 +203,114 @@ fn random_unique_id() -> Result<String, String> {
     Ok(dusk_core::hex::hex(&bytes).to_uppercase())
 }
 
+/// What a completed pairing leaves behind.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairedOut {
+    /// The host's certificate, so a client can pin it later and notice a
+    /// host that has minted a new one.
+    server_cert_pem: String,
+}
+
+/// Pair with a host, using a PIN the person types on that host.
+///
+/// **This blocks for as long as they take.** Sunshine refuses a PIN nobody
+/// is waiting on, so the exchange begins and then waits — which means the
+/// PIN has to be on screen *before* this is called, not after it returns.
+/// Getting that backwards gives a pairing that always times out.
+///
+/// The hash the host wants is deliberately not an argument. This probes
+/// `serverinfo` on the plain port and derives it, because a caller cannot
+/// reasonably know and a wrong choice fails at the first comparison with
+/// nothing useful to say.
+///
+/// A wrong PIN comes back as `kind: "wrongPin"` — the one failure worth
+/// offering a retry for. Everything else, including a host that cannot be
+/// reached, comes back with no kind at all.
+///
+/// # Safety
+/// Every pointer must be null or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn dusk_pair(
+    address: *const c_char,
+    http_port: u16,
+    https_port: u16,
+    cert_pem: *const c_char,
+    key_pem: *const c_char,
+    unique_id: *const c_char,
+    device_name: *const c_char,
+    pin: *const c_char,
+) -> *mut c_char {
+    let (Some(address), Some(cert), Some(key), Some(unique_id), Some(device_name), Some(pin)) = (
+        borrow(address),
+        borrow(cert_pem),
+        borrow(key_pem),
+        borrow(unique_id),
+        borrow(device_name),
+        borrow(pin),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    let (address, cert, key) = (address.to_string(), cert.to_string(), key.to_string());
+    let (unique_id, device_name, pin) = (
+        unique_id.to_string(),
+        device_name.to_string(),
+        pin.to_string(),
+    );
+
+    runtime().block_on(async move {
+        use dusk_core::pairing::{self, crypto::HashAlgo, ClientInfo, HostAddress, PairError};
+
+        let Some(identity) = ClientIdentity::from_parts(cert.into_bytes(), key.into_bytes()) else {
+            return reply_out(Reply::<PairedOut>::err(
+                "that certificate and key are not a usable identity",
+            ));
+        };
+        let plain = match dusk_core::tls::plain_client() {
+            Ok(client) => client,
+            Err(err) => return reply_out(Reply::<PairedOut>::err(err.to_string())),
+        };
+
+        // Ask which hash this host wants rather than assuming. A host too
+        // old for SHA-256 would otherwise fail at the first comparison.
+        let algo = match serverinfo::query_http(&plain, &address, http_port).await {
+            Ok(info) => {
+                HashAlgo::for_app_version(info.fields.get("appversion").map(String::as_str))
+            }
+            Err(err) => return reply_out(Reply::<PairedOut>::err(err.to_string())),
+        };
+
+        let paired = pairing::pair(
+            &plain,
+            HostAddress {
+                address: &address,
+                http_port,
+                https_port,
+            },
+            &identity,
+            ClientInfo {
+                unique_id: &unique_id,
+                device_name: &device_name,
+            },
+            &pin,
+            algo,
+        )
+        .await;
+
+        match paired {
+            Ok(paired) => reply_out(Reply::ok(PairedOut {
+                server_cert_pem: paired.server_cert_pem,
+            })),
+            Err(PairError::WrongPin) => reply_out(Reply::<PairedOut>::failed(
+                PairError::WrongPin.to_string(),
+                Some("wrongPin"),
+            )),
+            Err(err) => reply_out(Reply::<PairedOut>::err(err.to_string())),
+        }
+    })
+}
+
 /// What a probe found.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -436,6 +544,50 @@ mod tests {
         let json = serde_json::to_string(&Reply::<()>::err("the host is unreachable")).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         assert!(v.get("kind").is_none(), "kind must be absent, not null");
+    }
+
+    #[test]
+    fn pairing_refuses_arguments_it_cannot_use() {
+        let s = CString::new("x").unwrap();
+        assert!(unsafe {
+            dusk_pair(
+                std::ptr::null(),
+                47989,
+                47984,
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+            )
+        }
+        .is_null());
+    }
+
+    #[test]
+    fn pairing_an_unreachable_host_is_a_described_failure() {
+        let addr = CString::new("127.0.0.1").unwrap();
+        let s = CString::new("x").unwrap();
+        let pin = CString::new("4821").unwrap();
+        // Port 1: nothing listens, so this cannot reach the PIN step at all.
+        let v = taken(unsafe {
+            dusk_pair(
+                addr.as_ptr(),
+                1,
+                1,
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                pin.as_ptr(),
+            )
+        });
+        assert_eq!(v["ok"], false);
+        // Unreachable is not a wrong PIN: one is worth retrying and the
+        // other is not, and conflating them sends someone round a loop that
+        // cannot work.
+        assert!(v.get("kind").is_none(), "unreachable is not a wrong PIN");
+        assert!(!v["error"].as_str().unwrap().is_empty());
     }
 
     #[test]

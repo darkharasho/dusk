@@ -63,6 +63,26 @@ char *dusk_probe_host_tls(const char *address, uint16_t port,
                           const char *cert_pem, const char *key_pem);
 
 /*
+ * Pair with a host, using a PIN the person types on that host:
+ * {"serverCertPem":"..."}.
+ *
+ * BLOCKS for as long as they take. Sunshine refuses a PIN nobody is waiting
+ * on, so this begins the exchange and then waits — the PIN has to be on
+ * screen BEFORE this is called, not after it returns.
+ *
+ * A wrong PIN comes back as {"ok":false,"kind":"wrongPin",...}, which is the
+ * one failure worth offering a retry for. Everything else, a host that
+ * cannot be reached included, carries no kind.
+ *
+ * The hash the host wants is not an argument: this probes serverinfo and
+ * works it out, because a caller cannot reasonably know.
+ */
+char *dusk_pair(const char *address, uint16_t http_port, uint16_t https_port,
+                const char *cert_pem, const char *key_pem,
+                const char *unique_id, const char *device_name,
+                const char *pin);
+
+/*
  * What size a host will stream at, for a client of a given screen:
  * {"width":..,"height":..,"displays":..,"os":".."}.
  *

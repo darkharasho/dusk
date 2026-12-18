@@ -30,3 +30,11 @@ src-tauri/licenses/versions.txt
 # iOS: built artefacts
 src-tauri/ffi/build/
 ios/DuskKit/.build/
+
+# iOS: the phone web build, and what Capacitor copies from it
+out/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/CapApp-SPM/.build/
+ios/App/App.xcodeproj/project.xcworkspace/
+ios/App/App.xcodeproj/xcuserdata/

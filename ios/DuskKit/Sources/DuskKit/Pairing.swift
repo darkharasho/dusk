@@ -16,6 +16,17 @@ public struct PairingPin: Sendable, Equatable {
         digits = String(format: "%04d", value % 10_000)
     }
 
+    /// A PIN already decided elsewhere — read back from a view that showed
+    /// it, say. Non-digits and anything but four characters are refused,
+    /// because a PIN the host cannot have been shown is not worth a round
+    /// trip to discover.
+    public init?(digits: String) {
+        guard digits.count == 4, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            return nil
+        }
+        self.digits = digits
+    }
+
     /// A fresh PIN. Not a secret worth cryptographic randomness — it is
     /// shown on screen and typed by hand — but there is no reason to use
     /// anything weaker than the system's generator for it.

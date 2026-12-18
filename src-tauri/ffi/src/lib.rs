@@ -64,6 +64,15 @@ struct Reply<T: Serialize> {
     value: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// Which failure this is, for a caller that has to branch on it rather
+    /// than show it.
+    ///
+    /// Absent for every failure that is not one of a known few. `error` is
+    /// the words and may be reworded freely; this is the handle, and a
+    /// caller matching on the words instead would break the next time they
+    /// are improved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
 }
 
 impl<T: Serialize> Reply<T> {
@@ -72,13 +81,18 @@ impl<T: Serialize> Reply<T> {
             ok: true,
             value: Some(value),
             error: None,
+            kind: None,
         }
     }
     fn err(error: impl Into<String>) -> Self {
+        Self::failed(error, None)
+    }
+    fn failed(error: impl Into<String>, kind: Option<&'static str>) -> Self {
         Self {
             ok: false,
             value: None,
             error: Some(error.into()),
+            kind,
         }
     }
 }
@@ -369,6 +383,29 @@ mod tests {
         let v = taken(unsafe { dusk_host_screen(addr.as_ptr(), 2556, 1179) });
         assert_eq!(v["ok"], false);
         assert!(v["error"].as_str().unwrap().contains("Dusk"));
+    }
+
+    #[test]
+    fn a_wrong_pin_is_its_own_error() {
+        // A reply carrying a kind keeps it alongside the words. The words
+        // are for showing; the kind is for branching, because matching on
+        // English breaks the moment the wording improves.
+        let json = serde_json::to_string(&Reply::<()>::failed(
+            "That PIN did not match. Try pairing again.",
+            Some("wrongPin"),
+        ))
+        .unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["kind"], "wrongPin");
+        assert!(v["error"].as_str().unwrap().contains("PIN"));
+    }
+
+    #[test]
+    fn an_ordinary_failure_carries_no_kind() {
+        let json = serde_json::to_string(&Reply::<()>::err("the host is unreachable")).unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert!(v.get("kind").is_none(), "kind must be absent, not null");
     }
 
     #[test]

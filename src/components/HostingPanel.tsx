@@ -54,22 +54,43 @@ function olderThan(host: string, shipped: string): boolean {
   return false;
 }
 
+/**
+ * What the toggle says, which is three different things.
+ *
+ * There are two mechanisms and they differ in the one way a person actually
+ * cares about: whether the screen they are sitting in front of changes.
+ * `hostOutput` resizes the real one and they watch it happen; a virtual
+ * display is a screen of its own and leaves theirs alone. Saying "the
+ * monitors switch off" on Linux, or naming Windows there, is the kind of
+ * wrong that makes someone distrust the rest of the screen.
+ */
 function virtualScreenDetail(snapshot: Snapshot): string {
   const mechanism = snapshot.virtualScreenMechanism;
+  const linux = snapshot.host.platform === "linux";
+
   if (!snapshot.virtualScreen && mechanism === "none") {
-    // The two platforms are short of different things, and "install the
+    // Each platform is short of something different, and "install the
     // driver" is no use to someone on Linux.
-    return snapshot.host.platform === "linux"
-      ? "Needs a screen Dusk can resize. A Wayland session cannot be, and nor can one with several screens and no primary."
+    return linux
+      ? "Needs a screen of its own, or one Dusk can resize. This session has neither: a virtual display needs the vkms or evdi kernel module, and resizing needs an X11 session with a primary screen."
       : "Needs the virtual display. Install it from Setup first.";
   }
-  // On Linux there is only the one screen, and the person at the host sees
-  // it change. Saying the monitors switch off would be plainly wrong there.
+
   if (mechanism === "hostOutput") {
     return snapshot.virtualScreen
       ? "Each stream gets a screen the size of the device watching it, with no bars. This machine's own screen changes to that size while it streams, and changes back afterwards."
       : "Give each stream a screen the size of the device watching it, so an ultrawide or a laptop fills edge to edge. This machine's own screen changes with it, to the nearest size it supports, and changes back afterwards.";
   }
+
+  // A virtual display on Linux is a separate screen the compositor adds, so
+  // nothing the person is looking at moves — the opposite of Windows, where
+  // the real monitors go dark for the length of the stream.
+  if (linux) {
+    return snapshot.virtualScreen
+      ? "Each stream gets a screen of its own, the size of the device watching it, with no bars. This machine's own screens are left alone."
+      : "Give each stream a screen of its own, the size of the device watching it, so a phone or tablet fills edge to edge. This machine's own screens are left as they are. Dusk asks for permission once, to add the screen.";
+  }
+
   if (snapshot.virtualScreen) {
     return "Each stream gets a screen the size of the device watching it, with no bars. This machine's own monitors switch off while it streams.";
   }

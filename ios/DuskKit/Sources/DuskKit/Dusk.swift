@@ -116,6 +116,10 @@ public enum DuskError: Error, Equatable {
     case rejectedArguments
     /// What core said went wrong, in its own words. Safe to show.
     case failed(String)
+    /// The PIN did not match. The one failure worth offering a retry for,
+    /// which is why it is a case of its own rather than a string to read:
+    /// matching on the wording would break the next time it improves.
+    case wrongPin
     case undecodable(String)
 }
 
@@ -195,6 +199,11 @@ public actor Dusk {
             throw DuskError.undecodable("\(error): \(json)")
         }
         guard reply.ok, let value = reply.value else {
+            // `kind` is the handle, `error` the words. A failure with no
+            // kind is an ordinary one and is reported as it was described.
+            if reply.kind == "wrongPin" {
+                throw DuskError.wrongPin
+            }
             throw DuskError.failed(reply.error ?? "Dusk failed without saying why.")
         }
         return value
@@ -204,5 +213,7 @@ public actor Dusk {
         let ok: Bool
         let value: T?
         let error: String?
+        /// Absent for every failure that is not one of a known few.
+        let kind: String?
     }
 }

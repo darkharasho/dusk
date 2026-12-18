@@ -355,6 +355,162 @@ fn clear_custom_modes(output: &Output) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether this machine is the kind that can do this at all.
+///
+/// KDE Wayland with a virtual-display module to hand. X11 is excluded on
+/// purpose rather than by omission: [`super::screen_mode`] already does this
+/// better there, by scaling a framebuffer without needing root or a second
+/// output.
+pub fn available() -> bool {
+    on_wayland() && module_available().is_some()
+}
+
+/// Whether the session is Wayland.
+///
+/// Read from `WAYLAND_DISPLAY` as `screen_mode` reads it, so the two agree
+/// on which of them owns a given session and neither claims both.
+fn on_wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
+
+/// Sunshine settings that stream the virtual output.
+///
+/// By **name**, not by the index Sunshine ships with. An index is the wrong
+/// thing here twice over: the output appearing shifts every index after it,
+/// and the one it would shift onto is a real monitor — so a stream would
+/// quietly show the wrong screen. Measured: Sunshine resolves the name and
+/// logs `Screencasting output name Virtual-1`.
+pub fn sunshine_settings() -> serde_json::Map<String, serde_json::Value> {
+    [("output_name", OUTPUT_NAME)]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), serde_json::Value::from(v)))
+        .collect()
+}
+
+/// What to put back when this is turned off.
+pub fn sunshine_defaults() -> serde_json::Map<String, serde_json::Value> {
+    [("output_name", "0")]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), serde_json::Value::from(v)))
+        .collect()
+}
+
+/// The shell `pkexec` runs to load the module and keep it loaded.
+///
+/// Both halves in one prompt: loading it now is what this session needs, and
+/// `/etc/modules-load.d` is what the next boot needs. Asking twice for one
+/// decision is the kind of thing that makes a person say no.
+pub fn load_script(module: &str) -> String {
+    format!(
+        "modprobe {module} && printf '%s\n' '{module}' > /etc/modules-load.d/dusk-{module}.conf"
+    )
+}
+
+/// Load the virtual-display module, through the desktop's own prompt.
+///
+/// `pkexec` for the same reason `install::apply::linux_allow_input` uses it:
+/// this writes under `/etc` and loads a kernel module, and polkit is how a
+/// desktop asks for that without Dusk holding a password.
+pub async fn load_module(module: &str) -> Result<(), String> {
+    let run = super::service::run_for(
+        "pkexec",
+        &["sh", "-c", &load_script(module)],
+        super::service::ELEVATED_TIMEOUT,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    if !run.ok() {
+        return Err(format!(
+            "Dusk was not allowed to load the {module} virtual display."
+        ));
+    }
+    Ok(())
+}
+
+/// Turn the virtual output on, ready to be sized by whoever connects.
+pub fn enable_output() -> Result<(), String> {
+    let output = find()?.ok_or("the virtual display did not appear")?;
+    if !output.enabled {
+        kscreen(&[&format!("output.{}.enable", output.id)])?;
+    }
+    Ok(())
+}
+
+/// Park the virtual output: no custom modes, not enabled.
+///
+/// Both, and in that order. A custom mode left behind accumulates, and an
+/// output left enabled is a blank screen the person at the host has to keep
+/// arranging around.
+pub fn disable_output() -> Result<(), String> {
+    let Some(output) = find()? else {
+        // Nothing to park. Not an error: the module may never have loaded,
+        // or something else may have unloaded it.
+        return Ok(());
+    };
+    clear_custom_modes(&output)?;
+    // Re-read: removing modes does not renumber outputs, but nothing here
+    // should assume that twice in a row — see `Output::id`.
+    if let Some(output) = find()? {
+        if output.enabled {
+            kscreen(&[&format!("output.{}.disable", output.id)])?;
+        }
+    }
+    Ok(())
+}
+
+/// Give this machine a screen a stream can be the shape of.
+pub async fn enable(
+    api: &crate::sunshine::SunshineApi,
+    credentials: &crate::sunshine::Credentials,
+) -> Result<(), String> {
+    if !on_wayland() {
+        return Err("This session is not Wayland.".into());
+    }
+    let module = module_available().ok_or(
+        "This machine has no virtual display driver, so a stream cannot be given its own screen.",
+    )?;
+    if !module_loaded(module) {
+        load_module(module).await?;
+    }
+    enable_output()?;
+
+    api.save_config(credentials, sunshine_settings())
+        .await
+        .map_err(|e| e.to_string())?;
+    // Sunshine picks its display when a stream starts, but it reads its
+    // configuration only when it starts, so the restart is what makes the
+    // setting exist at all.
+    api.restart(credentials).await.map_err(|e| e.to_string())
+}
+
+/// Put the host's own screens back.
+pub async fn disable(
+    api: &crate::sunshine::SunshineApi,
+    credentials: &crate::sunshine::Credentials,
+) -> Result<(), String> {
+    clear_config(api, credentials).await?;
+    api.restart(credentials).await.map_err(|e| e.to_string())?;
+    disable_output()
+}
+
+/// Unpin Sunshine, without restarting.
+///
+/// Split from [`disable`] for the same reason `screen_mode::clear_config`
+/// is: turning both mechanisms off should cost one restart, not two, and
+/// each restart drops whatever is streaming.
+///
+/// Sunshine is unpinned before the output is parked, never after. While it
+/// is still pinned to an output that has gone, a stream started in between
+/// finds nothing to capture.
+pub(super) async fn clear_config(
+    api: &crate::sunshine::SunshineApi,
+    credentials: &crate::sunshine::Credentials,
+) -> Result<(), String> {
+    api.save_config(credentials, sunshine_defaults())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Whether `/proc/modules` lists `module`.
 ///
 /// Matched on the first field rather than with `contains`, so `vkms` is not
@@ -513,5 +669,42 @@ Output: 3 DP-2 a94b6a9b-fe80-4adb-ab9f-57763d678995
         assert!(!loaded_in(modules, "snd_hda"));
         assert!(!loaded_in(modules, "evdi"));
         assert!(!loaded_in("", "vkms"));
+    }
+
+    /// The script is one prompt doing both halves: a person asked twice for
+    /// one decision says no the second time.
+    #[test]
+    fn the_elevated_script_loads_now_and_at_the_next_boot() {
+        let script = load_script("vkms");
+        assert!(script.starts_with("modprobe vkms"));
+        assert!(script.contains("/etc/modules-load.d/dusk-vkms.conf"));
+        // Namespaced, so Dusk never overwrites a file the distribution or
+        // the person put there for the same module.
+        assert!(!script.contains("/etc/modules-load.d/vkms.conf"));
+    }
+
+    /// Pinned by *name*. An index would move the moment this output appears,
+    /// and would land on a real monitor — a stream showing the wrong screen
+    /// rather than failing, which is the worse of the two.
+    #[test]
+    fn sunshine_is_pinned_to_the_output_by_name() {
+        let settings = sunshine_settings();
+        assert_eq!(
+            settings.get("output_name").and_then(|v| v.as_str()),
+            Some(OUTPUT_NAME)
+        );
+        assert_eq!(
+            sunshine_defaults()
+                .get("output_name")
+                .and_then(|v| v.as_str()),
+            Some("0")
+        );
+        // Every key set on the way in is put back on the way out, or the
+        // host keeps a setting nobody asked for.
+        let mut set: Vec<_> = sunshine_settings().keys().cloned().collect();
+        let mut unset: Vec<_> = sunshine_defaults().keys().cloned().collect();
+        set.sort();
+        unset.sort();
+        assert_eq!(set, unset);
     }
 }

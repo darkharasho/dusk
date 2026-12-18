@@ -404,22 +404,51 @@ pub async fn disable(
 
 // ------------------------------------------------------------------- linux
 
-/// Linux has no virtual display to stream, so it resizes the screen the host
-/// is really using; [`super::screen_mode`] is the whole of that difference.
+/// Linux has two mechanisms and they are not interchangeable.
+///
+/// On X11, [`super::screen_mode`] scales the framebuffer of the output the
+/// host is really using: no root, no second output, but the person sitting
+/// there watches their screen change for the length of the stream.
+///
+/// On Wayland there is no framebuffer to scale and KWin manages no outputs
+/// over D-Bus, so [`super::virtual_output`] gives the stream a screen of its
+/// own from a kernel virtual display instead — which leaves the host's
+/// monitors alone, and costs a polkit prompt once.
+///
+/// Wayland is checked first because a Wayland session is the case
+/// `screen_mode` refuses outright, so there is nothing to fall back to.
 #[cfg(target_os = "linux")]
 pub async fn enable(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,
 ) -> Result<(), String> {
+    if super::virtual_output::available() {
+        return super::virtual_output::enable(api, credentials).await;
+    }
     super::screen_mode::enable(api, credentials).await
 }
 
+/// Turn both off, whichever is on.
+///
+/// Not "the one that `available` says", because what is available can change
+/// between turning it on and turning it off — a module unloaded, a session
+/// swapped — and the half left behind would be a Sunshine pinned to an
+/// output that no longer exists.
 #[cfg(target_os = "linux")]
 pub async fn disable(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,
 ) -> Result<(), String> {
-    super::screen_mode::disable(api, credentials).await
+    // Both configurations are cleared, then the host is restarted once.
+    // Each mechanism's own `disable` restarts, and two restarts is not
+    // merely slow — each one drops whatever is streaming.
+    let wayland = super::virtual_output::clear_config(api, credentials).await;
+    let x11 = super::screen_mode::clear_config(api, credentials).await;
+    let restarted = api.restart(credentials).await.map_err(|e| e.to_string());
+    // The output is parked after the restart, so Sunshine is already
+    // unpinned by the time it goes.
+    let parked = super::virtual_output::disable_output();
+    wayland.and(x11).and(restarted).and(parked)
 }
 
 // ----------------------------------------------------------- everywhere else
@@ -453,6 +482,11 @@ pub fn current_modes() -> Vec<(u32, u32)> {
     }
     #[cfg(target_os = "linux")]
     {
+        if super::virtual_output::available() {
+            // The virtual output takes a mode of any shape, so nothing here
+            // bounds what can be offered; `offer_for` answers directly.
+            return Vec::new();
+        }
         super::screen_mode::modes()
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -472,6 +506,11 @@ pub fn offer_for(want: (u32, u32)) -> Option<(u32, u32)> {
     }
     #[cfg(target_os = "linux")]
     {
+        if super::virtual_output::available() {
+            return super::virtual_output::offer(want)
+                .map_err(|err| eprintln!("dusk: could not size the virtual display: {err}"))
+                .ok();
+        }
         super::screen_mode::offer_for(want)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -494,6 +533,11 @@ pub fn mechanism() -> crate::model::ScreenMechanism {
     }
     #[cfg(target_os = "linux")]
     {
+        // A screen of its own, as on Windows — the host's monitors are not
+        // touched — so it reports as the same mechanism rather than a third.
+        if super::virtual_output::available() {
+            return ScreenMechanism::VirtualDisplay;
+        }
         if super::screen_mode::available() {
             return ScreenMechanism::HostOutput;
         }

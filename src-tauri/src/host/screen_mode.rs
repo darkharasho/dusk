@@ -67,32 +67,16 @@
 //!   `Plan::Scaled` exists to not do, and on Wayland there is no framebuffer
 //!   to scale instead.
 //!
-//! What works instead is a virtual display at the kernel level, and this has
-//! been run against the real compositor rather than reasoned about:
+//! What works instead is a kernel virtual display, and that is
+//! [`super::virtual_output`]'s job rather than this file's: `modprobe vkms`,
+//! a custom mode of the client's shape, and Sunshine pinned to the output by
+//! name. Proved by streaming it. A custom mode is safe *there* and not here
+//! for the reason this module turns on — nothing is behind a virtual output
+//! to be driven out of range.
 //!
-//! - `modprobe vkms` — in-tree, and shipped on Bazzite along with `evdi`,
-//!   neither loaded by default. KWin adopts the output immediately, as
-//!   `Virtual-1`, and parks it beside the physical screens.
-//! - `kscreen-doctor output.<id>.addCustomMode.<w>.<h>.<mHz>.reduced` then
-//!   adds a mode of any shape. Asked for 2388x1668 and 2556x1179 — an iPad
-//!   Pro 11 and an iPhone 15 Pro — it produced 2384x1668 and 2552x1179,
-//!   snapped to a multiple of 8. That is 0.17% and 0.15% off the true panel
-//!   shapes, inside [`super::virtual_screen::best_mode`]'s 1% tolerance, so
-//!   they count as the same shape and stream without bars.
-//!
-//! A custom mode is safe *here* and not on a physical output for the reason
-//! the rest of this module turns on: there is no panel behind it to drive
-//! out of range, so the failure that `Plan::Scaled` exists to avoid cannot
-//! happen. The capture side suits it too — `capture = kwin` goes through
-//! PipeWire with DMA-BUF buffers, so it is compositor-mediated and sees a
-//! virtual output where a KMS capture would not.
-//!
-//! Still unmeasured, and worth knowing before building on this: what the
-//! software composition of that output costs, whether Plasma leaves it
-//! enabled across a session, and — the practical trap — that **Sunshine's
-//! `output_name` is an index**. A virtual output appearing can change which
-//! screen a *new* stream captures, so whatever turns this on has to pin
-//! Sunshine to a name rather than leave it on `0`.
+//! So on Linux the two are picked between rather than ranked:
+//! [`super::virtual_screen::enable`] sends a Wayland session to
+//! `virtual_output` and everything else here.
 //!
 //! Only Linux calls any of this, but it is compiled everywhere on purpose:
 //! reading `xrandr` output and merging Sunshine's prep commands are plain
@@ -658,12 +642,26 @@ pub async fn disable(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,
 ) -> Result<(), String> {
+    clear_config(api, credentials).await?;
+    api.restart(credentials).await.map_err(|e| e.to_string())
+}
+
+/// Take the prep command out and put the screen back, without restarting.
+///
+/// Split from [`disable`] so a caller turning *both* Linux mechanisms off
+/// can do it with one restart rather than two — see
+/// [`super::virtual_screen::disable`]. Restarting the host twice is not just
+/// slow: each one drops whatever is streaming.
+pub(super) async fn clear_config(
+    api: &crate::sunshine::SunshineApi,
+    credentials: &crate::sunshine::Credentials,
+) -> Result<(), String> {
     let existing = existing_prep(api, credentials).await?;
     save_prep(api, credentials, prep_without(existing.as_deref())).await?;
     // A stream interrupted by turning the setting off has no `undo` left to
     // run, so the screen is put back now rather than at the next stream.
     let _ = restore();
-    api.restart(credentials).await.map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// Whether a stream has the screen resized right now.

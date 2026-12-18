@@ -1,7 +1,8 @@
 # Dusk on a phone or tablet
 
-Date: 2026-12-18. Status: design. The core, the bridge and the Wayland host
-side are built and proved on hardware; the client itself is not.
+Date: 2026-12-18. Status: partly built. The core, the bridge, pairing to and
+from Swift, and the Wayland host side are done and proved on hardware. The
+grid, the stream and touch input are not.
 
 ## Why
 

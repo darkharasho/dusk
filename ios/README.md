@@ -13,8 +13,9 @@ your hosts and this device is not one of them.
 | `../src-tauri/core/` | `dusk-core`, the platform-independent half — host records, pairing, GameStream queries |
 
 What an iOS client can do today: mint and keep its own identity, find hosts
-on the network, and ask each whether it is up, busy, and paired with this
-client — folding two addresses for one machine onto one card.
+on the network, ask each whether it is up, busy and paired, fold two
+addresses for one machine onto one card, and **pair with a host from the
+device** — showing a PIN that is typed on the host, with no desktop involved.
 
 Verified against real hardware (a Mac mini and a Bazzite box, both running
 Sunshine): Bonjour finds both, each resolves and probes in ~2s, and a
@@ -32,6 +33,9 @@ cd ../ios/DuskKit && swift build && swift test
 
 # Against a real Sunshine host on your network:
 DUSK_TEST_HOST=192.168.1.50 swift test
+
+# Pair with one. Prints a PIN to type on that host, and waits.
+DUSK_PAIR_HOST=192.168.1.50 swift test --filter pairsWithARealHost
 ```
 
 For an actual app, build the XCFramework and link that instead:

@@ -31,10 +31,12 @@ Working and proved on hardware:
 - **`DuskKit`** — the Swift side. `Dusk` (an actor over the ABI), `HostBrowser`
   (Bonjour), `IdentityStore` (Keychain), `HostRegistry` (what a grid binds to).
   26 tests against the real bridge.
-- **Pairing** — Sunshine's own `/pair` handshake, in core. A freshly minted
-  identity pairs with a real host and the host then answers it as paired over
-  TLS, which is the check that matters; `paired=1` on the last step is only the
-  host's claim.
+- **Pairing, all the way to Swift** — Sunshine's own `/pair` handshake in core,
+  through the C ABI, wrapped in `Dusk.pair`. Proved against a real host from
+  the Swift side: a correct PIN pairs and the host then answers that
+  certificate as paired on a fresh connection, and a wrong one arrives as
+  `DuskError.wrongPin` rather than a timeout. `PairedHosts` remembers which
+  machines this device has paired with.
 - **A screen the client's shape, on a Wayland host** — `vkms` plus
   `kscreen-doctor`, driven end to end through the shipped build: a client asks
   for 2388x1668, the host answers 2384x1668 and its virtual output becomes that.
@@ -43,24 +45,14 @@ Working and proved on hardware:
 
 The ordering is dependency, not preference.
 
-### 1. Pairing through the ABI
-
-Core does the handshake; `dusk-ffi` does not expose it. It wants the Swift
-half of "show the PIN and wait" first, because the PIN is typed on the *host*
-and the call blocks until it is — so the UI has to be up before the call is
-made, not after.
-
-Storing the result is this client's own job. There is no moonlight-qt store to
-write to, which is the whole reason `ClientIdentity::generate` exists.
-
-### 2. The device grid
+### 1. The device grid
 
 SwiftUI, rebuilt rather than shared with the React desktop UI. `HostRegistry`
 already holds the state and folds two addresses for one machine onto one card;
 the views are thin over it. This is the first point at which there is something
 to look at on a phone.
 
-### 3. The stream
+### 2. The stream
 
 The bulk of the remaining work, and deliberately last.
 
@@ -73,7 +65,7 @@ Note what pairing in core bought here. Before it, the fork was also the only
 way to *pair* on iOS, which forced it earlier in the order than its size
 deserved. It no longer is.
 
-### 4. Touch as a desktop input
+### 3. Touch as a desktop input
 
 A desktop being read is not a game, and this is where the remote-desktop
 framing stops being a slogan. A trackpad-style indirect pointer, text input
@@ -173,6 +165,12 @@ Recorded because each cost real time and none is guessable.
 - **Resolving a Bonjour service yields an interface-scoped IPv4 address** on
   a plain LAN — `192.168.50.33%en1`. Left on, reqwest reads it as an invalid
   international domain name and every host on the network reads as offline.
+- **The first pairing request waits on a person, not a network.**
+  `getservercert` does not return until the PIN is entered, so a per-request
+  timeout applies to someone walking to another machine. Twenty seconds was
+  not enough and read as an unreachable host; the run that worked took 38
+  seconds. It uses `peer::PAIR_TIMEOUT` now, shared so the two halves cannot
+  drift.
 - **`.local` names cost ~305ms per probe** against 0–1ms for an address, so
   resolve once and probe the address. Five hosts by name is 1.5s a sweep.
 - **Sunshine enumerates displays when a stream starts**, not when the service

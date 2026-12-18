@@ -90,10 +90,23 @@ public struct Host: Codable, Sendable, Equatable {
 public struct Identity: Codable, Sendable, Equatable {
     public let certPem: String
     public let keyPem: String
+    /// The id a host files this client's pairing under.
+    ///
+    /// Sunshine keys its paired-client list on it, so every request about
+    /// this pairing has to carry the same one. Minted with the certificate
+    /// and stored with it: an identity without its id cannot pair, and an id
+    /// without its certificate pairs as a client that cannot then connect.
+    public let uniqueID: String
 
-    public init(certPem: String, keyPem: String) {
+    private enum CodingKeys: String, CodingKey {
+        case certPem, keyPem
+        case uniqueID = "uniqueId"
+    }
+
+    public init(certPem: String, keyPem: String, uniqueID: String) {
         self.certPem = certPem
         self.keyPem = keyPem
+        self.uniqueID = uniqueID
     }
 }
 

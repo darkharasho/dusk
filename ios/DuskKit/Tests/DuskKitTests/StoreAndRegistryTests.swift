@@ -5,6 +5,33 @@ import Testing
 
 @Suite("Keeping the identity")
 struct IdentityStoreTests {
+    @Test("An identity is minted once and then read")
+    func anIdentityIsMintedOnceAndThenRead() async throws {
+        let store = EphemeralIdentityStore()
+        let dusk = Dusk()
+        let first = try await store.loadOrCreate(using: dusk, commonName: "t")
+        let second = try await store.loadOrCreate(using: dusk, commonName: "t")
+        #expect(first == second)
+        #expect(first.uniqueID == second.uniqueID)
+    }
+
+    /// The id Sunshine files a pairing under has to survive storage, or a
+    /// pairing filed under one id and probed under another reads as not
+    /// paired — which looks exactly like a pairing that failed.
+    @Test("The unique id is stable across reads")
+    func theUniqueIdIsStableAcrossReads() throws {
+        let store = KeychainIdentityStore(service: "dev.dusk.app.test", account: "uid")
+        let identity = Identity(certPem: "c", keyPem: "k", uniqueID: "A1B2C3D4E5F60718")
+        do {
+            try store.clear()
+            try store.save(identity)
+            #expect(try store.load()?.uniqueID == "A1B2C3D4E5F60718")
+            try store.clear()
+        } catch IdentityStoreError.keychain(let status) {
+            print("skipping: no keychain reachable (OSStatus \(status))")
+        }
+    }
+
     @Test("An identity survives a round trip")
     func roundTrips() async throws {
         let store = EphemeralIdentityStore()
@@ -32,7 +59,7 @@ struct IdentityStoreTests {
 
     @Test("A pre-seeded store is never minted into")
     func existingWins() async throws {
-        let existing = Identity(certPem: "cert", keyPem: "key")
+        let existing = Identity(certPem: "cert", keyPem: "key", uniqueID: "A1B2C3D4E5F60718")
         let store = EphemeralIdentityStore(existing)
         let got = try await store.loadOrCreate(using: Dusk(), commonName: "store-test")
         #expect(got == existing)
@@ -45,13 +72,13 @@ struct IdentityStoreTests {
     @Test("The Keychain store round-trips where a keychain is reachable")
     func keychainRoundTrips() async throws {
         let store = KeychainIdentityStore(service: "dev.dusk.app.test", account: "round-trip")
-        let identity = Identity(certPem: "cert-pem", keyPem: "key-pem")
+        let identity = Identity(certPem: "cert-pem", keyPem: "key-pem", uniqueID: "A1B2C3D4E5F60718")
         do {
             try store.clear()
             try store.save(identity)
             #expect(try store.load() == identity)
             // Saving twice must update, not fail with a duplicate.
-            let second = Identity(certPem: "cert-2", keyPem: "key-2")
+            let second = Identity(certPem: "cert-2", keyPem: "key-2", uniqueID: "A1B2C3D4E5F60718")
             try store.save(second)
             #expect(try store.load() == second)
             try store.clear()

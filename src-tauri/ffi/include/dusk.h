@@ -31,7 +31,12 @@ void dusk_string_free(char *ptr);
 char *dusk_version(void);
 
 /*
- * Mint a client identity: {"certPem":"...","keyPem":"..."}.
+ * Mint a client identity: {"certPem":"...","keyPem":"...","uniqueId":"..."}.
+ *
+ * uniqueId is the id a host files the pairing under — Sunshine keys its
+ * paired-client list on it, so every later request about that pairing must
+ * carry the same one. It is minted here with the certificate because one is
+ * useless without the other.
  *
  * Keep both halves — the Keychain is the right place on Apple platforms —
  * and pass them back to every call that needs them. Minting twice means

@@ -154,6 +154,14 @@ pub extern "C" fn dusk_version() -> *mut c_char {
 struct IdentityOut {
     cert_pem: String,
     key_pem: String,
+    /// The id a host files this client's pairing under.
+    ///
+    /// Minted here rather than by the caller because it has to be minted
+    /// *with* the certificate: an identity without its id cannot pair, and
+    /// an id without its certificate pairs as a client that cannot then
+    /// connect. Sunshine keys its paired-client list on this and every
+    /// later request must carry the same one.
+    unique_id: String,
 }
 
 /// Mint a client identity, for a client with no moonlight-qt to borrow from.
@@ -169,14 +177,30 @@ pub unsafe extern "C" fn dusk_identity_generate(common_name: *const c_char) -> *
     let Some(name) = borrow(common_name) else {
         return std::ptr::null_mut();
     };
+    let unique_id = match random_unique_id() {
+        Ok(id) => id,
+        Err(err) => return reply_out(Reply::<IdentityOut>::err(err)),
+    };
     match ClientIdentity::generate(name) {
         Ok(id) => reply_out(Reply::ok(IdentityOut {
             // `generate` only ever produces PEM, so these cannot fail.
             cert_pem: String::from_utf8_lossy(&id.cert_pem).into_owned(),
             key_pem: String::from_utf8_lossy(&id.key_pem).into_owned(),
+            unique_id,
         })),
         Err(err) => reply_out(Reply::<IdentityOut>::err(err)),
     }
+}
+
+/// Sixteen hex characters, uppercased.
+///
+/// Uppercase because Sunshine's own ids are, and a host's paired-client list
+/// is easier to read when they match.
+fn random_unique_id() -> Result<String, String> {
+    let mut bytes = [0u8; 8];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("the system would not supply randomness: {e}"))?;
+    Ok(dusk_core::hex::hex(&bytes).to_uppercase())
 }
 
 /// What a probe found.
@@ -361,6 +385,12 @@ mod tests {
         assert_eq!(v["ok"], true);
         let cert = v["value"]["certPem"].as_str().unwrap();
         let key = v["value"]["keyPem"].as_str().unwrap();
+        // The id a host files the pairing under comes with it.
+        let unique = v["value"]["uniqueId"].as_str().unwrap();
+        assert_eq!(unique.len(), 16, "expected 16 hex characters");
+        assert!(unique
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_lowercase()));
         assert!(cert.starts_with("-----BEGIN CERTIFICATE-----"));
         assert!(key.contains("PRIVATE KEY"));
         // And it is the same identity core would have made: usable.

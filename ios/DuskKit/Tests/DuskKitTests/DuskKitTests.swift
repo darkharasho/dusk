@@ -48,7 +48,7 @@ struct BridgeTests {
 
     @Test("A TLS probe with a nonsense identity says which part was wrong")
     func badIdentityThrows() async throws {
-        let nonsense = Identity(certPem: "not a certificate", keyPem: "nor this")
+        let nonsense = Identity(certPem: "not a certificate", keyPem: "nor this", uniqueID: "A1B2C3D4E5F60718")
         do {
             _ = try await Dusk().probe("127.0.0.1", port: 1, as: nonsense)
             Issue.record("a nonsense identity should not have built a client")

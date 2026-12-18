@@ -8,7 +8,10 @@ struct PairingTests {
     @Test("A PIN is four digits, and keeps its leading zeros")
     func aPinIsFourDigits() {
         for _ in 0..<200 {
-            let pin = PairingPin.generate()
+            // `DUSK_PAIR_PIN` lets something else submit the PIN for an
+        // unattended run; without it a person reads this off the screen.
+        let pin = ProcessInfo.processInfo.environment["DUSK_PAIR_PIN"]
+            .flatMap(Int.init).map(PairingPin.init(value:)) ?? PairingPin.generate()
             #expect(pin.digits.count == 4)
             #expect(pin.digits.allSatisfy { $0.isNumber })
         }
@@ -142,5 +145,51 @@ struct RememberedPairingTests {
         registry.apply(.failure(DuskError.failed("unreachable")), to: "192.168.1.50")
         #expect(registry.machines[0].pairing == .unknown, "the host's claim is now stale")
         #expect(registry.machines[0].pairedBefore, "what this device remembers is not")
+    }
+}
+
+@Suite("Against a real host")
+struct LivePairingTests {
+    /// `DUSK_PAIR_HOST=<address> swift test --filter pairsWithARealHost`
+    ///
+    /// Prints a PIN and waits for it to be typed on that host, so it needs
+    /// someone at the machine. Off by default: a host nobody is standing at
+    /// would just time out, which is not a test failing.
+    ///
+    /// It leaves a paired client on that host, named below so it is obvious
+    /// where it came from. That is the point — a pairing the host has not
+    /// recorded has not happened.
+    @Test(
+        "A phone pairs with a real host, and the host agrees",
+        .enabled(if: ProcessInfo.processInfo.environment["DUSK_PAIR_HOST"] != nil),
+        .timeLimit(.minutes(3))
+    )
+    func pairsWithARealHost() async throws {
+        let address = ProcessInfo.processInfo.environment["DUSK_PAIR_HOST"]!
+        let dusk = Dusk()
+        let store = EphemeralIdentityStore()
+        let identity = try await store.loadOrCreate(using: dusk, commonName: "Dusk pairing test")
+        // `DUSK_PAIR_PIN` lets something else submit the PIN for an
+        // unattended run; without it a person reads this off the screen.
+        let pin = ProcessInfo.processInfo.environment["DUSK_PAIR_PIN"]
+            .flatMap(Int.init).map(PairingPin.init(value:)) ?? PairingPin.generate()
+
+        print("\n    ==> Type this PIN on \(address): \(pin.digits)\n")
+
+        let paired = try await dusk.pair(
+            with: Dusk.HostPorts(address: address),
+            pin: pin,
+            as: identity,
+            deviceName: "Dusk pairing test")
+        #expect(paired.serverCertPem.contains("BEGIN CERTIFICATE"))
+
+        // The real check. `paired=1` on the last step of the handshake is
+        // the host's claim about what it just did; this is the host
+        // answering this certificate as paired on a fresh connection.
+        let after = try await dusk.probe(address, as: identity)
+        #expect(after.pairing == .paired, "the host does not consider this client paired")
+        #expect(after.authenticated)
+        print("    ==> paired with \(after.hostname ?? "?") (\(after.uniqueID ?? "?"))")
+        print("    ==> remove \"Dusk pairing test\" from that host when you are done\n")
     }
 }

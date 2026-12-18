@@ -144,3 +144,40 @@ async fn pairs_with_a_real_host() {
     );
     eprintln!("remove \"{DEVICE_NAME}\" from that host's paired clients when you are done");
 }
+
+/// Submit a PIN to this machine's Sunshine, and nothing else.
+///
+/// `DUSK_SUBMIT_PIN=4821 cargo test -p dusk --lib -- --ignored submits_a_pin`
+///
+/// Exists so a pairing driven from *outside* this crate — the Swift bridge's
+/// live test — can be run unattended. Only this crate can read the host's
+/// web-UI credentials, and the stored form is not something to re-parse in a
+/// shell script: `CredentialStore` already knows it.
+#[tokio::test]
+#[ignore]
+async fn submits_a_pin() {
+    let Ok(pin) = std::env::var("DUSK_SUBMIT_PIN") else {
+        eprintln!("skipping: set DUSK_SUBMIT_PIN to the PIN being waited on");
+        return;
+    };
+    let name = std::env::var("DUSK_SUBMIT_NAME").unwrap_or_else(|_| DEVICE_NAME.to_string());
+
+    let Some(credentials) = CredentialStore::default().load().await else {
+        eprintln!("skipping: no Sunshine credentials in the keystore on this machine");
+        return;
+    };
+    let api = SunshineApi::new(API_PORT).expect("a Sunshine API client");
+
+    // Sunshine lists nothing to pair with until the client's first request
+    // has landed, so this retries — the same reason `peer::enter_pin` does.
+    for attempt in 1..=30 {
+        match api.submit_pin(&credentials, &pin, &name, None).await {
+            Ok(()) => {
+                eprintln!("submitted {pin} on attempt {attempt}");
+                return;
+            }
+            Err(err) if attempt == 30 => panic!("never accepted: {err}"),
+            Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
+        }
+    }
+}

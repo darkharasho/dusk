@@ -45,10 +45,25 @@ use crate::identity::ClientIdentity;
 use crate::serverinfo;
 use crypto::HashAlgo;
 
-/// Each request's own budget. The handshake as a whole takes as long as the
-/// person needs to type the PIN, which is not bounded here — the caller
-/// decides that, because only the caller knows whether anyone is watching.
+/// Each request's own budget, once the exchange is under way.
+///
+/// Every step after the first is machine-to-machine and answers at once, so
+/// twenty seconds is generous for them and short enough that a host which
+/// stopped answering mid-handshake is noticed.
 const STEP_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// What the *first* request gets, because it is the one that waits.
+///
+/// `getservercert` does not return until the PIN has been entered on the
+/// host, so its budget is not a network timeout at all — it is how long
+/// someone has to walk to the other machine and type four digits. Twenty
+/// seconds was not enough: a live run timed out with the request still
+/// waiting, which reads as an unreachable host and is nothing of the kind.
+///
+/// [`crate::peer::PAIR_TIMEOUT`] is already this number, documented as
+/// exactly this, and shared so the two halves of Dusk cannot drift apart on
+/// how long a person gets.
+const PIN_TIMEOUT: Duration = crate::peer::PAIR_TIMEOUT;
 
 /// What Sunshine answers a step it accepted.
 const PAIRED_OK: &str = "1";
@@ -142,7 +157,7 @@ pub async fn pair(
 
     // ---- 1. our certificate for theirs
     let server_cert_pem = {
-        let fields = step(
+        let fields = first_step(
             plain,
             address,
             http_port,
@@ -276,6 +291,7 @@ pub async fn pair(
             https_port,
             &who,
             &[("phrase", "pairchallenge")],
+            STEP_TIMEOUT,
         )
         .await?;
         accepted(&fields)?;
@@ -294,9 +310,21 @@ async fn step(
     who: &ClientInfo<'_>,
     params: &[(&str, &str)],
 ) -> Result<std::collections::HashMap<String, String>, PairError> {
-    step_on(client, "http", address, port, who, params).await
+    step_on(client, "http", address, port, who, params, STEP_TIMEOUT).await
 }
 
+/// The first request, which waits on a person rather than on a network.
+async fn first_step(
+    client: &reqwest::Client,
+    address: &str,
+    port: u16,
+    who: &ClientInfo<'_>,
+    params: &[(&str, &str)],
+) -> Result<std::collections::HashMap<String, String>, PairError> {
+    step_on(client, "http", address, port, who, params, PIN_TIMEOUT).await
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn step_on(
     client: &reqwest::Client,
     scheme: &str,
@@ -304,6 +332,7 @@ async fn step_on(
     port: u16,
     who: &ClientInfo<'_>,
     params: &[(&str, &str)],
+    budget: Duration,
 ) -> Result<std::collections::HashMap<String, String>, PairError> {
     let authority = serverinfo::with_port(address, port);
     let mut url = format!("{scheme}://{authority}/pair?");
@@ -325,7 +354,7 @@ async fn step_on(
 
     let response = client
         .get(&url)
-        .timeout(STEP_TIMEOUT)
+        .timeout(budget)
         .send()
         .await
         .map_err(|e| PairError::Unreachable(serverinfo::describe(&e)))?;
@@ -407,6 +436,22 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    /// The first request waits on a person, not a network. Giving it the
+    /// same budget as the rest meant twenty seconds to walk to another
+    /// machine and type four digits — and a live run duly timed out with
+    /// the request still waiting, which reads as an unreachable host.
+    #[test]
+    fn the_request_that_waits_for_a_person_gets_far_longer_than_the_rest() {
+        assert!(
+            PIN_TIMEOUT >= Duration::from_secs(120),
+            "a person needs time to reach the other machine"
+        );
+        assert!(PIN_TIMEOUT > STEP_TIMEOUT * 4);
+        // Shared with the client's own pairing budget so the two halves of
+        // Dusk cannot drift apart on how long someone gets.
+        assert_eq!(PIN_TIMEOUT, crate::peer::PAIR_TIMEOUT);
     }
 
     #[test]

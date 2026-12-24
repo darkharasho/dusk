@@ -18,19 +18,20 @@
 //! # Only macOS, and only when nobody is watching
 //!
 //! Not Linux: the journal already has this, which is the whole reason the
-//! Linux side was diagnosable, and redirecting would take it away. Not
-//! Windows: a release build there has no console, so this would be worth
-//! doing, but nothing has gone missing there yet and a file that nobody has
-//! needed is a file nobody will prune.
+//! Linux side was diagnosable, and redirecting would take it away.
+//!
+//! Windows too, since 2026-12-24: a release build there has no console, so
+//! its stderr is thrown away the same as a Finder launch's. It stayed out
+//! until something needed it, and the pointer watcher did — the only account
+//! of what it decided is its log line.
 //!
 //! And not when stderr is a terminal: someone running Dusk from a shell to
 //! watch it is the one case where the output is already where it belongs.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", windows))]
 
 use std::fs::OpenOptions;
 use std::io::IsTerminal;
-use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 
 /// Past this, the log is rotated to `.old` and started again. Two files of
@@ -91,9 +92,28 @@ pub fn to_file() {
     //
     // SAFETY: both targets are the standard descriptors, which exist for the
     // life of the process, and `file` is open until the end of this scope.
+    #[cfg(target_os = "macos")]
     unsafe {
+        use std::os::fd::AsRawFd;
         libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
         libc::dup2(file.as_raw_fd(), libc::STDOUT_FILENO);
+    }
+
+    // Windows has no descriptors to copy over; it has a standard handle per
+    // stream, which Rust's `eprintln!` looks up on every write. Pointing them
+    // at the file is the same move. The handle is leaked on purpose: it has
+    // to stay open for the rest of the process.
+    //
+    // SAFETY: the handle is a valid, open file handle that is never closed.
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{
+            SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+        };
+        let handle = file.into_raw_handle();
+        SetStdHandle(STD_ERROR_HANDLE, handle);
+        SetStdHandle(STD_OUTPUT_HANDLE, handle);
     }
 
     // A marker, so a log holding several runs can be cut into them. The

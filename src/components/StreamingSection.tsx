@@ -78,14 +78,15 @@ function fpsDetail(fps: number | null): string {
  * window's class, because the signal every other remote-desktop tool uses —
  * the host's cursor being hidden — is not visible to anything but the
  * compositor on Wayland. The guess was wrong within five minutes of its
- * first real run, on a fullscreen chat window. So: say it is a guess, say
- * which machines can do it at all, and say how to override it.
+ * first real run, on a fullscreen chat window. Windows hosts do better: they
+ * report a confined or hidden cursor, which is read first. So: say it is a
+ * guess, say which machines can do it at all, and say how to override it.
  */
 export function followPointerDetail(): string {
   return [
     "A game that takes the mouse gets movement rather than a pointer, and the desktop gets the pointer back when the game is done — so the switch above stops having to be right for both.",
     `Which windows want the mouse is worked out from the window being fullscreen, so something fullscreen that is not a game can take the pointer too. ${OVERLAY_HOTKEY.replace(" + O", " + M")} puts the mode back and keeps it for the rest of the session.`,
-    "Only machines running KDE can be asked what they have in focus. Elsewhere this stays on and never does anything.",
+    "Works with Windows machines and machines running KDE, the ones that can be asked what they have in focus. Elsewhere this stays on and never does anything.",
   ].join(" ");
 }
 

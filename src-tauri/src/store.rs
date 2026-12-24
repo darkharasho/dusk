@@ -74,8 +74,9 @@ pub struct Store {
     /// assumed, it says what it did, and the mouse-mode shortcut overrides
     /// it for the rest of the session.
     ///
-    /// Needs a host that can be asked, which today means KDE. Elsewhere it
-    /// can be on and simply never report anything.
+    /// Needs a host that can be asked: Windows, which can also say whether
+    /// the cursor was confined or hidden, or KDE. Elsewhere it can be on and
+    /// simply never report anything.
     pub follow_host_pointer: bool,
     /// Window classes that never take the pointer, whatever the rule says.
     ///

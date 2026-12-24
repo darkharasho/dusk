@@ -1,5 +1,32 @@
 # Release Notes
 
+Version v0.3.69 — December 24, 2026
+
+Streams from a Windows machine follow what its games do with the mouse.
+
+## Changes
+
+- **"Follow the host's pointer" works with Windows machines.** Until now
+  only a machine running KDE could say when a game took the mouse. A Windows
+  machine can now too, and it has a better answer to give: Windows reports
+  when the focused window confines or hides the cursor, which is exactly what
+  a game that turns its camera with the mouse does. When that happens, the
+  stream switches to sending movement and says so on screen; when the game
+  lets go, the pointer comes back.
+
+  Without that signal, a fullscreen window is judged by its program name the
+  same way it is on KDE, and the list of things that are not games now
+  includes Windows browsers, terminals, chat apps and the desktop itself. A
+  hidden cursor only counts on a machine with a mouse plugged in, because a
+  machine streamed to with no mouse of its own hides its cursor all the
+  time.
+
+  Turn it on under Settings → Streaming on the machine you stream from.
+
+- **Dusk on Windows keeps a log.** What Dusk reports about itself now goes
+  to `dusk.log` beside the stream logs, as it already did on macOS, instead
+  of nowhere.
+
 Version v0.3.68 — December 24, 2026
 
 Streaming a screen sized to the other device works on Windows.

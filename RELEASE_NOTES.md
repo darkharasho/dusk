@@ -1,5 +1,29 @@
 # Release Notes
 
+Version v0.3.70 — December 24, 2026
+
+A signed Windows installer, and a session ended from the stream looks ended.
+
+## Changes
+
+- **Dusk for Windows is signed.** The installers and Dusk itself now carry a
+  code signature, so Windows knows who published them and SmartScreen stops
+  treating them as unknown downloads.
+
+- **Ending a session from the stream's overlay looked like it left it
+  running.** The host had quit, but Dusk asked it at the one moment it was
+  still quitting — a Windows host is also putting its displays back — and
+  then not again for five seconds, so the card said "End it on the host" and
+  invited a second press. Dusk now asks again shortly after a stream ends,
+  and the card catches up within a few seconds.
+
+- **"Follow what the other machine has in focus" says which machine it
+  belongs on.** It is set on the machine being streamed from.
+
+- **A machine that is also a client no longer reads its own stream window
+  as a game.** Watching a stream on a KDE machine reported the stream window
+  as taking that machine's pointer.
+
 Version v0.3.69 — December 24, 2026
 
 Streams from a Windows machine follow what its games do with the mouse.

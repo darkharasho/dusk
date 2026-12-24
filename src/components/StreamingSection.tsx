@@ -86,7 +86,7 @@ export function followPointerDetail(): string {
   return [
     "A game that takes the mouse gets movement rather than a pointer, and the desktop gets the pointer back when the game is done — so the switch above stops having to be right for both.",
     `Which windows want the mouse is worked out from the window being fullscreen, so something fullscreen that is not a game can take the pointer too. ${OVERLAY_HOTKEY.replace(" + O", " + M")} puts the mode back and keeps it for the rest of the session.`,
-    "Works with Windows machines and machines running KDE, the ones that can be asked what they have in focus. Elsewhere this stays on and never does anything.",
+    "This is set on the machine being streamed from, not the one watching. It works on Windows machines and machines running KDE, the ones that can be asked what they have in focus; elsewhere it stays on and never does anything.",
   ].join(" ");
 }
 

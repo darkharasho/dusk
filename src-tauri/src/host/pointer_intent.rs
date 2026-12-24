@@ -104,6 +104,11 @@ const NOT_GAMES: &[&str] = &[
     "plasmashell",
     "dusk",
     "sai",
+    // Dusk's own stream window, on a machine that is also a client. Seen on
+    // the Bazzite host: every stream it watched from Windows was logged as
+    // `com.moonlight_stream.Moonlight` taking the pointer.
+    "com.moonlight_stream.moonlight",
+    "moonlight",
     // Windows, where the name is the program's file name without `.exe`
     // rather than a window class. The same categories as above.
     "explorer",

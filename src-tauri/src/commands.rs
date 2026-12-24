@@ -1086,11 +1086,30 @@ pub async fn launch_app(
         watched.session_ended(&session_id).await;
         watched.request_refresh();
         emit_snapshot(&handle, &watched).await;
+
+        // And twice more, shortly. The poll just asked for lands while the
+        // host is still quitting -- a Windows host is putting its displays
+        // back as well -- so it reads the session as still running, and the
+        // card says "End it on the host" until the next ordinary poll five
+        // seconds on. That was long enough to be clicked: ending a stream
+        // from the overlay looked like it left the session open.
+        for wait in AFTER_END_RECHECKS {
+            tokio::time::sleep(wait).await;
+            watched.request_refresh();
+        }
     });
 
     inner.request_refresh();
     Ok(())
 }
+
+/// When the host is asked again after a stream ends, beyond the immediate
+/// ask: long enough for it to have finished quitting, short enough that the
+/// card does not show a session that is gone.
+const AFTER_END_RECHECKS: [std::time::Duration; 2] = [
+    std::time::Duration::from_millis(1500),
+    std::time::Duration::from_millis(3000),
+];
 
 // ------------------------------------------------------------- host side
 

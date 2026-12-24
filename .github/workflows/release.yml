@@ -363,8 +363,43 @@ jobs:
       # setup.exe that installs without administrator rights. Dusk itself does
       # not need elevation to run — only the Sunshine service control inside
       # it does, and that prompts when used.
+      # Signed with the account every Windows app here uses (Azure Artifact
+      # Signing). The sign command lives in its own config file, merged in only
+      # here, so a local or CI build without the secrets still builds.
+      - name: Check the Windows signing secrets are set
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          foreach ($name in 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET') {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { Write-Error "$name is not set"; exit 1 }
+          }
+
+      - name: Install the signing tool
+        run: cargo install --locked artifact-signing-cli
+
       - name: Build
-        run: npm run tauri build -- --bundles msi,nsis
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: npm run tauri build -- --bundles msi,nsis --config src-tauri/tauri.windows-sign.json
+
+      # Only the status is printed: the signer's subject is a personal name and
+      # must not reach a public log.
+      - name: Verify the Windows build is signed
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem src-tauri/target/release/dusk.exe) +
+                   @(Get-ChildItem src-tauri/target/release/bundle -Recurse -Include *-setup.exe, *.msi)
+          if ($files.Count -lt 3) { Write-Error "expected dusk.exe, the setup.exe and the msi"; exit 1 }
+          foreach ($f in $files) {
+            $status = (Get-AuthenticodeSignature $f.FullName).Status
+            Write-Host "$($f.Name): $status"
+            if ($status -ne 'Valid') { Write-Error "$($f.Name) is not validly signed"; exit 1 }
+          }
 
       - name: Collect artifacts
         shell: bash

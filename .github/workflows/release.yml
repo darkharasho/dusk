@@ -387,14 +387,27 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: npm run tauri build -- --bundles msi,nsis --config src-tauri/tauri.windows-sign.json
 
-      # Only the status is printed: the signer's subject is a personal name and
-      # must not reach a public log.
       - name: Verify the Windows build is signed
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem src-tauri/target/release/dusk.exe) +
-                   @(Get-ChildItem src-tauri/target/release/bundle -Recurse -Include *-setup.exe, *.msi)
-          if ($files.Count -lt 3) { Write-Error "expected dusk.exe, the setup.exe and the msi"; exit 1 }
+          # The installers, and the dusk.exe inside each one. Not the dusk.exe
+          # in target/release: Tauri rewrites that copy for each installer
+          # type after signing it, so it is not what ships and reads as
+          # unsigned.
+          $bundle = 'src-tauri/target/release/bundle'
+          $setup = Get-ChildItem "$bundle/nsis" -Filter *-setup.exe | Select-Object -First 1
+          $msi = Get-ChildItem "$bundle/msi" -Filter *.msi | Select-Object -First 1
+          if (-not $setup -or -not $msi) { Write-Error "expected a setup.exe and an msi"; exit 1 }
+
+          $out = Join-Path $env:RUNNER_TEMP 'signed-check'
+          & 7z x $setup.FullName "-o$out\nsis" -y | Out-Null
+          Start-Process msiexec.exe -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$out\msi`"" -Wait
+
+          $files = @($setup, $msi) +
+                   @(Get-ChildItem "$out\nsis", "$out\msi" -Recurse -Filter dusk.exe)
+          if ($files.Count -lt 4) { Write-Error "could not find dusk.exe inside both installers"; exit 1 }
+          # Only the status is printed: the signer's subject is a personal
+          # name and must not reach a public log.
           foreach ($f in $files) {
             $status = (Get-AuthenticodeSignature $f.FullName).Status
             Write-Host "$($f.Name): $status"

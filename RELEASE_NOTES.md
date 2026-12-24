@@ -1,5 +1,28 @@
 # Release Notes
 
+Version v0.3.71 — December 24, 2026
+
+The pointer works the way Parsec's does, out of the box.
+
+## Changes
+
+- **A pointer on the desktop, held by a game, by default.** "Let the
+  pointer leave the stream" and "Follow what the other machine has in focus"
+  are now on unless you turn them off. A stream of the desktop starts with a
+  pointer that can walk off the edge onto your other monitor, and when a
+  fullscreen game on the other machine takes the mouse, the stream holds it
+  for the game and gives it back when the game is done.
+
+  Both used to start off, and Dusk had written "off" into every settings
+  file whether or not anyone chose it, so this release turns them on once on
+  machines that already have Dusk. Turn either off again and it stays off.
+
+- **"Use default" says what the default is.** A machine's pointer choice
+  read "Use default (only for the desktop)", which sounded like the desktop
+  gets a free pointer by default. It meant the global setting, so with that
+  off, a desktop stream held the pointer while the label said otherwise. It
+  now says "free on the desktop" or "held, the global setting is off".
+
 Version v0.3.70 — December 24, 2026
 
 A signed Windows installer, and a session ended from the stream looks ended.

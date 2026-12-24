@@ -52,9 +52,12 @@ pub struct Store {
     /// On, the pointer is sent as a position rather than as movement, so it
     /// stays a pointer on this machine: it can walk off the edge of the
     /// stream onto the next monitor and the local cursor reappears when it
-    /// does. The cost is real and belongs to games — a camera driven by
-    /// mouse movement has nowhere to move once the pointer reaches the edge
-    /// of the window — so this is off unless asked for.
+    /// does. The cost belongs to games — a camera driven by mouse movement
+    /// has nowhere to move once the pointer reaches the edge of the window —
+    /// and [`Store::follow_host_pointer`] is what pays it: a game that takes
+    /// the pointer gets movement anyway. With both on, which is the default
+    /// since 0.3.71, a stream behaves the way Parsec does: a pointer on the
+    /// desktop, held by a game. See [`POINTER_DEFAULTS`].
     pub free_cursor: bool,
     /// Let a stream follow what the host's focused window is doing with the
     /// pointer, rather than keeping the mode it was launched with.
@@ -64,14 +67,16 @@ pub struct Store {
     /// though the stream launched with the pointer free, and the desktop
     /// gets it back when the game is done.
     ///
-    /// Off by default, and this one is a judgement rather than caution.
-    /// Which windows want the pointer is decided from being fullscreen plus
-    /// the window's class, because the signal everybody else uses — the
-    /// host's cursor being hidden or locked — is not available on Wayland to
-    /// anything but the compositor. That makes it a guess, and it was wrong
-    /// within five minutes of first running: a fullscreen Telegram would
-    /// have had the pointer taken off it. So it is asked for rather than
-    /// assumed, it says what it did, and the mouse-mode shortcut overrides
+    /// On by default since 0.3.71 (see [`POINTER_DEFAULTS`]); it was off
+    /// until then, as a judgement. On KDE, which windows want the pointer is
+    /// decided from being fullscreen plus the window's class, because the
+    /// signal everybody else uses — the host's cursor being hidden or locked
+    /// — is not available on Wayland to anything but the compositor. That
+    /// makes it a guess, and it was wrong within five minutes of first
+    /// running: a fullscreen Telegram would have had the pointer taken off
+    /// it. Windows hosts read the real signal first. What made defaulting it
+    /// on acceptable is the rest: it says what it did, the not-a-game list
+    /// takes a name without a release, and the mouse-mode shortcut overrides
     /// it for the rest of the session.
     ///
     /// Needs a host that can be asked: Windows, which can also say whether
@@ -159,7 +164,22 @@ pub struct Store {
     /// restarted to load it yet. Kept on disk, so a Dusk that quits before
     /// the restart still owes it next time.
     pub restart_owed: bool,
+    /// Which revision of the pointer defaults this file has had applied.
+    /// See [`POINTER_DEFAULTS`].
+    pub pointer_defaults: u32,
 }
+
+/// The current revision of the pointer defaults.
+///
+/// Revision 1 (0.3.71) turned [`Store::free_cursor`] and
+/// [`Store::follow_host_pointer`] on, so a stream starts with a pointer on
+/// the desktop and a game that takes it gets movement, the way Parsec
+/// behaves. Both had been off by default, and every settings file says so
+/// whether or not anyone chose it, because the whole store is written on
+/// every save. A file below this revision has never been offered the new
+/// defaults, so it gets them once; after that they are ordinary settings
+/// and turning one off sticks.
+pub const POINTER_DEFAULTS: u32 = 1;
 
 /// One of your machines, paired with this one by its certificate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,11 +351,12 @@ impl Store {
     /// recovered by hand.
     pub fn load(path: &Path) -> Self {
         let Ok(raw) = std::fs::read_to_string(path) else {
-            return Self::default();
+            return Self::fresh();
         };
         match serde_json::from_str::<Store>(&raw) {
             Ok(mut store) => {
                 store.on_disk = fingerprint(path);
+                store.apply_pointer_defaults();
                 store
             }
             Err(err) => {
@@ -348,9 +369,25 @@ impl Store {
                         "dusk: could not read the settings at {path:?} ({err}) nor move it aside ({move_err}); it will be overwritten"
                     ),
                 }
-                Self::default()
+                Self::fresh()
             }
         }
+    }
+
+    /// The settings of a machine that has none yet.
+    pub fn fresh() -> Self {
+        let mut store = Self::default();
+        store.apply_pointer_defaults();
+        store
+    }
+
+    /// Bring a file up to [`POINTER_DEFAULTS`], once.
+    pub fn apply_pointer_defaults(&mut self) {
+        if self.pointer_defaults < 1 {
+            self.free_cursor = true;
+            self.follow_host_pointer = true;
+        }
+        self.pointer_defaults = self.pointer_defaults.max(POINTER_DEFAULTS);
     }
 
     /// Write the settings whole, never half: what this file holds includes
@@ -574,13 +611,32 @@ mod tests {
         assert!(!back.clipboard_sharing.is_on());
     }
 
-    /// The pointer is held by the stream unless someone asks otherwise:
-    /// that is what a game needs, and an existing settings file never said.
     #[test]
-    fn the_cursor_is_held_by_the_stream_until_asked_and_then_stays_free() {
-        let store: Store = serde_json::from_str(r#"{"codec":"auto"}"#).unwrap();
-        assert!(!store.free_cursor);
+    fn a_new_machine_gets_a_free_pointer_that_a_game_can_take() {
+        let store = Store::fresh();
+        assert!(store.free_cursor);
+        assert!(store.follow_host_pointer);
+        assert_eq!(store.pointer_defaults, POINTER_DEFAULTS);
+    }
 
+    #[test]
+    fn an_older_file_gets_the_pointer_defaults_once_and_then_keeps_a_choice() {
+        // Written before revision 1: both off, as every file then said.
+        let mut old: Store =
+            serde_json::from_str(r#"{"free_cursor":false,"follow_host_pointer":false}"#).unwrap();
+        old.apply_pointer_defaults();
+        assert!(old.free_cursor && old.follow_host_pointer);
+
+        // Turned off afterwards, and saved: that is a choice, and it stays.
+        old.free_cursor = false;
+        let mut back: Store = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        back.apply_pointer_defaults();
+        assert!(!back.free_cursor);
+        assert!(back.follow_host_pointer);
+    }
+
+    #[test]
+    fn a_free_cursor_that_was_asked_for_survives_a_round_trip() {
         let asked = Store {
             free_cursor: true,
             ..Store::default()
@@ -706,12 +762,9 @@ mod tests {
     }
 
     #[test]
-    fn following_the_host_pointer_is_off_until_asked_for() {
-        // Off by default because the rule behind it is a guess, and it was
-        // wrong within five minutes of first running. A file written before
-        // the setting existed reads as off too.
-        assert!(!Store::default().follow_host_pointer);
-
+    fn following_the_host_pointer_reads_as_written() {
+        // The raw file, before the defaults revision is applied: what is
+        // written is what is read.
         let old: Store = serde_json::from_str("{}").unwrap();
         assert!(!old.follow_host_pointer);
 

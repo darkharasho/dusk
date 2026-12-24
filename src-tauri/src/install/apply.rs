@@ -312,6 +312,91 @@ pub async fn open_firewall(program: &Path, dusk: &Path) -> Result<(), ApplyError
     }
 }
 
+/// Which program a firewall rule is bound to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RuleFor {
+    Hosting,
+    Dusk,
+}
+
+/// The rules [`open_firewall`] adds: name, program, protocol.
+const FIREWALL_RULES: [(&str, RuleFor, &str); 3] = [
+    ("Dusk hosting (inbound TCP)", RuleFor::Hosting, "TCP"),
+    ("Dusk hosting (inbound UDP)", RuleFor::Hosting, "UDP"),
+    ("Dusk (inbound TCP)", RuleFor::Dusk, "TCP"),
+];
+
+/// Whether the rules [`open_firewall`] adds are in place, for the program
+/// files as they are now. Windows only; anywhere else this is `false`.
+///
+/// Read from the firewall's rule store in the registry, which any account
+/// can read, so the checklist can say "done" without asking for anything.
+pub fn firewall_open() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_LOCAL_MACHINE;
+        use winreg::RegKey;
+
+        let Some(program) = std::env::var_os("ProgramFiles")
+            .map(|base| std::path::PathBuf::from(base).join("Sunshine\\sunshine.exe"))
+            .filter(|p| p.is_file())
+        else {
+            return false;
+        };
+        let Ok(dusk) = std::env::current_exe() else {
+            return false;
+        };
+        let Ok(rules) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(
+            r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules",
+        ) else {
+            return false;
+        };
+        let values: Vec<String> = rules
+            .enum_values()
+            .flatten()
+            .filter_map(|(name, _)| rules.get_value::<String, _>(name).ok())
+            .collect();
+        rules_in_place(
+            &values,
+            &service::plain_path(&program),
+            &service::plain_path(&dusk),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Whether every rule in [`FIREWALL_RULES`] appears, enabled and allowing
+/// inbound traffic for the right program, among the firewall's stored rules.
+///
+/// Each stored rule is a line like
+/// `v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|App=C:\...|Name=...|`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn rules_in_place(stored: &[String], program: &str, dusk: &str) -> bool {
+    let field = |rule: &str, key: &str| -> Option<String> {
+        rule.split('|')
+            .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+            .map(str::to_string)
+    };
+    FIREWALL_RULES.iter().all(|(name, which, protocol)| {
+        let app = match which {
+            RuleFor::Hosting => program,
+            RuleFor::Dusk => dusk,
+        };
+        let number = if *protocol == "TCP" { "6" } else { "17" };
+        stored.iter().any(|rule| {
+            field(rule, "Name").as_deref() == Some(*name)
+                && field(rule, "Action").as_deref() == Some("Allow")
+                && field(rule, "Active").as_deref() == Some("TRUE")
+                && field(rule, "Dir").as_deref() == Some("In")
+                && field(rule, "Protocol").as_deref() == Some(number)
+                && field(rule, "App").is_some_and(|a| a.eq_ignore_ascii_case(app))
+        })
+    })
+}
+
 /// One `netsh` rule per protocol for hosting and one for Dusk, stopping at
 /// the first that fails.
 fn firewall_script(program: &str, dusk: &str) -> String {
@@ -322,14 +407,18 @@ fn firewall_script(program: &str, dusk: &str) -> String {
         "& netsh.exe advfirewall firewall delete rule name=all {} | Out-Null\n",
         service::powershell_quote(&format!("program={dusk}")),
     );
-    for (name, path, protocol) in [
-        ("Dusk hosting (inbound TCP)", program, "TCP"),
-        ("Dusk hosting (inbound UDP)", program, "UDP"),
-        ("Dusk (inbound TCP)", dusk, "TCP"),
-    ] {
+    for (name, which, protocol) in FIREWALL_RULES {
+        let path = match which {
+            RuleFor::Hosting => program,
+            RuleFor::Dusk => dusk,
+        };
+        // Remove any earlier copy first, so pressing the button again
+        // replaces the rule instead of stacking a duplicate beside it.
         script.push_str(&format!(
-            "& netsh.exe advfirewall firewall add rule {} dir=in action=allow {} protocol={protocol} enable=yes\n\
+            "& netsh.exe advfirewall firewall delete rule {} | Out-Null\n\
+             & netsh.exe advfirewall firewall add rule {} dir=in action=allow {} protocol={protocol} enable=yes\n\
              if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n",
+            service::powershell_quote(&format!("name={name}")),
             service::powershell_quote(&format!("name={name}")),
             service::powershell_quote(&format!("program={path}")),
         ));
@@ -546,6 +635,54 @@ fn user_unit(program: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn stored(name: &str, protocol: u8, app: &str) -> String {
+        format!("v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol={protocol}|App={app}|Name={name}|")
+    }
+
+    const HOST: &str = r"C:\Program Files\Sunshine\sunshine.exe";
+    const DUSK: &str = r"C:\Users\a\AppData\Local\Dusk\dusk.exe";
+
+    #[test]
+    fn all_three_firewall_rules_in_place_count_as_open() {
+        let rules = vec![
+            stored("Dusk hosting (inbound TCP)", 6, HOST),
+            stored("Dusk hosting (inbound UDP)", 17, HOST),
+            stored("Dusk (inbound TCP)", 6, &DUSK.to_uppercase()),
+        ];
+        assert!(rules_in_place(&rules, HOST, DUSK));
+    }
+
+    #[test]
+    fn a_missing_or_disabled_firewall_rule_is_not_open() {
+        let mut rules = vec![
+            stored("Dusk hosting (inbound TCP)", 6, HOST),
+            stored("Dusk hosting (inbound UDP)", 17, HOST),
+        ];
+        assert!(!rules_in_place(&rules, HOST, DUSK));
+        rules.push(stored("Dusk (inbound TCP)", 6, DUSK).replace("Active=TRUE", "Active=FALSE"));
+        assert!(!rules_in_place(&rules, HOST, DUSK));
+    }
+
+    #[test]
+    fn a_firewall_rule_for_an_old_program_path_is_not_open() {
+        let rules = vec![
+            stored("Dusk hosting (inbound TCP)", 6, HOST),
+            stored("Dusk hosting (inbound UDP)", 17, HOST),
+            stored("Dusk (inbound TCP)", 6, r"C:\old\dusk.exe"),
+        ];
+        assert!(!rules_in_place(&rules, HOST, DUSK));
+    }
+
+    #[test]
+    fn the_firewall_script_replaces_rules_rather_than_stacking_them() {
+        let script = firewall_script(HOST, DUSK);
+        for (name, _, _) in FIREWALL_RULES {
+            let delete = script.find(&format!("delete rule 'name={name}'")).expect(name);
+            let add = script.find(&format!("add rule 'name={name}'")).expect(name);
+            assert!(delete < add, "{name}");
+        }
+    }
+
     use super::*;
 
     #[test]

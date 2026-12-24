@@ -1537,6 +1537,7 @@ pub async fn get_setup(state: State<'_, Arc<AppState>>) -> Result<install::Setup
         inner.credentials.load().await.is_some(),
         &install::apply::linux_input_path().await,
         install::display_driver::installed(),
+        install::apply::firewall_open(),
     ))
 }
 

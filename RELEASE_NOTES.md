@@ -1,5 +1,27 @@
 # Release Notes
 
+Version v0.3.67 — December 24, 2026
+
+The Windows firewall and virtual display steps now finish.
+
+## Changes
+
+- **"Open the firewall for hosting" never showed as done on Windows.** The
+  rules went in, but Dusk never looked for them, so the step stayed on the
+  list however many times it was pressed, and each press added another copy
+  of every rule. Dusk now reads the firewall's rules and marks the step done
+  when they are there, and pressing it again replaces the rules instead of
+  adding more.
+
+- **"Add a virtual display" did nothing on Windows.** Windows only installs a
+  driver from a publisher it has not been told to trust after asking, and
+  the part of Dusk that installs it has no window to ask in, so the install
+  was refused. Dusk now trusts the driver's signer for the length of the
+  install, after checking the signature is valid and made by the one
+  certificate Dusk expects, and takes that trust back straight afterwards.
+
+  Only Windows was affected.
+
 Version v0.3.66 — December 23, 2026
 
 Install hosting works on Windows when Dusk carries the installer.

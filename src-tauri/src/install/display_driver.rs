@@ -40,6 +40,15 @@ const ASSET: &str = "VirtualDisplayDriver-x86.Driver.Only.zip";
 #[cfg_attr(not(windows), allow(dead_code))]
 const SHA256: &str = "e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a";
 
+/// SHA-1 thumbprint of the certificate that signs the package's catalog
+/// (SignPath Foundation, valid to 2027-09-07). Windows will not install a
+/// driver from a publisher it has not been told to trust without showing a
+/// prompt, and the elevated helper has no way to show one, so for the length
+/// of the install the helper trusts this certificate, and only this one.
+/// Moves with the pin above when the signer changes.
+#[cfg_attr(not(windows), allow(dead_code))]
+const SIGNER_THUMBPRINT: &str = "3CF8CF26D8BA266C3A483AB7D26D4A818E317D76";
+
 /// What the driver's INF matches. Creating a device with this ID is what
 /// makes Windows install the driver onto it.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -212,6 +221,23 @@ mod helper {
     /// no other way to say what went wrong.
     #[cfg(windows)]
     pub fn install(inf: &std::path::Path) -> i32 {
+        copy_settings(inf);
+
+        // Without this, the install below fails with 0xE0000242 ("publisher
+        // not trusted"): there is no window for Windows' own prompt.
+        let added_trust = match trust_signer(inf) {
+            Ok(added) => added,
+            Err(code) => return code,
+        };
+        let code = install_device(inf);
+        if added_trust {
+            untrust_signer();
+        }
+        code
+    }
+
+    #[cfg(windows)]
+    fn install_device(inf: &std::path::Path) -> i32 {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
         use windows_sys::Win32::Foundation::{GetLastError, FALSE, INVALID_HANDLE_VALUE};
@@ -219,8 +245,6 @@ mod helper {
         fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
             s.encode_wide().chain(Some(0)).collect()
         }
-
-        copy_settings(inf);
 
         let inf_w = wide(inf.as_os_str());
         // A REG_MULTI_SZ: the ID, its terminator, and the list's terminator.
@@ -296,6 +320,68 @@ mod helper {
                 0
             }
         }
+    }
+
+    /// Error returned when the package is not signed by the pinned signer.
+    #[cfg(windows)]
+    const NOT_TRUSTED: i32 = 0xE000_0242_u32 as i32;
+
+    /// Add the package's signer to the machine's trusted publishers, after
+    /// checking the catalog's signature is valid and made by the pinned
+    /// certificate. `Ok(true)` when it was added here and should be removed
+    /// again afterwards; `Ok(false)` when it was already trusted, which is
+    /// someone else's decision and is left alone.
+    #[cfg(windows)]
+    fn trust_signer(inf: &std::path::Path) -> Result<bool, i32> {
+        use crate::host::service::powershell_quote;
+        let Some(catalog) = inf.parent().map(|dir| dir.join("mttvdd.cat")) else {
+            return Err(NOT_TRUSTED);
+        };
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $sig = Get-AuthenticodeSignature -LiteralPath {catalog}\n\
+             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne {tp}) {{ exit 2 }}\n\
+             $store = New-Object Security.Cryptography.X509Certificates.X509Store('TrustedPublisher', 'LocalMachine')\n\
+             $store.Open('ReadWrite')\n\
+             if ($store.Certificates.Find('FindByThumbprint', {tp}, $false).Count -gt 0) {{ $store.Close(); exit 11 }}\n\
+             $store.Add($sig.SignerCertificate)\n\
+             $store.Close()\n\
+             exit 10",
+            catalog = powershell_quote(&catalog.to_string_lossy()),
+            tp = powershell_quote(super::SIGNER_THUMBPRINT),
+        );
+        match powershell(&script) {
+            Some(10) => Ok(true),
+            Some(11) => Ok(false),
+            _ => Err(NOT_TRUSTED),
+        }
+    }
+
+    /// Take back the trust [`trust_signer`] added.
+    #[cfg(windows)]
+    fn untrust_signer() {
+        use crate::host::service::powershell_quote;
+        let script = format!(
+            "$store = New-Object Security.Cryptography.X509Certificates.X509Store('TrustedPublisher', 'LocalMachine')\n\
+             $store.Open('ReadWrite')\n\
+             $store.Certificates.Find('FindByThumbprint', {tp}, $false) | ForEach-Object {{ $store.Remove($_) }}\n\
+             $store.Close()",
+            tp = powershell_quote(super::SIGNER_THUMBPRINT),
+        );
+        let _ = powershell(&script);
+    }
+
+    /// Run a PowerShell script with no window and return its exit code.
+    #[cfg(windows)]
+    fn powershell(script: &str) -> Option<i32> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .ok()?
+            .code()
     }
 
     /// Put the package's monitor list where the driver looks, unless one is

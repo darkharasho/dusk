@@ -1,6 +1,6 @@
 [package]
 name = "dusk"
-version = "0.3.65"
+version = "0.3.66"
 description = "Your machines, one app: host and stream across them"
 edition = "2021"
 license = "GPL-3.0-or-later"
@@ -18,6 +18,9 @@ tauri-build = { version = "2", features = [] }
 # `tray-icon` because Dusk replaces Sunshine's menu bar item with its own;
 # `image-png` so the tray can be built from the icon already in `icons/`.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# Strips the `\\?\` prefix Windows paths can carry; programs Dusk hands a path
+# to, such as msiexec, refuse it.
+dunce = "1"
 serde = { version = "1", features = ["derive"] }
 # `preserve_order` keeps Sunshine's state file in its own key order when
 # Dusk rewrites it.

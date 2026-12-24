@@ -162,8 +162,8 @@ pub async fn install(client: &reqwest::Client, dir: &std::path::Path) -> Result<
 
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let run = service::run_elevated(
-        &me.to_string_lossy(),
-        &[HELPER_FLAG, &inf.to_string_lossy()],
+        &service::plain_path(&me),
+        &[HELPER_FLAG, &service::plain_path(&inf)],
         service::ELEVATED_TIMEOUT,
     )
     .await

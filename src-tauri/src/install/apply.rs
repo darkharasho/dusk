@@ -253,7 +253,7 @@ async fn windows_msi(msi: &Path) -> Result<(), ApplyError> {
     // minutes, and the default would kill it partway through.
     let run = service::run_elevated(
         "msiexec.exe",
-        &["/i", &msi.to_string_lossy(), "/qb"],
+        &["/i", &service::plain_path(msi), "/qb"],
         service::INSTALL_TIMEOUT,
     )
     .await
@@ -289,7 +289,7 @@ pub async fn open_firewall(program: &Path, dusk: &Path) -> Result<(), ApplyError
 
     // Every rule in one elevated script, so it costs one prompt rather than
     // one per rule.
-    let script = firewall_script(&program.to_string_lossy(), &dusk.to_string_lossy());
+    let script = firewall_script(&service::plain_path(program), &service::plain_path(dusk));
     let run = service::run_elevated(
         "powershell.exe",
         &[

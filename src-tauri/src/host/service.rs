@@ -183,6 +183,17 @@ pub async fn run_elevated(
     ))
 }
 
+/// A path as another program should receive it.
+///
+/// Windows hands Dusk some of its own paths in the verbatim `\\?\C:\...` form.
+/// Dusk's own file calls accept that, but other programs need not: msiexec
+/// answers "This installation package could not be opened" (1619), and a
+/// firewall rule bound to such a path matches no running program. This drops
+/// the prefix whenever the path means the same without it.
+pub fn plain_path(path: &std::path::Path) -> String {
+    dunce::simplified(path).to_string_lossy().into_owned()
+}
+
 /// Single-quote for PowerShell, where a single quote is escaped by doubling
 /// it. Without this, a path containing a quote would end the string and the
 /// rest would be parsed as code.

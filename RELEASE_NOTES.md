@@ -1,5 +1,24 @@
 # Release Notes
 
+Version v0.3.66 — December 23, 2026
+
+Install hosting works on Windows when Dusk carries the installer.
+
+## Changes
+
+- **Installing hosting on Windows failed with "This installation package
+  could not be opened."** The installer Dusk carries was fine; the way Dusk
+  named it was not. Windows gives Dusk some of its own folders in a long form
+  that starts with `\\?\`, and the Windows installer refuses a package named
+  that way. Dusk now passes the ordinary form to every program it starts, so
+  Install hosting goes through.
+
+  The same fix covers two quieter cases: the firewall rules Dusk adds for
+  hosting, which could name a program that never matched and so let nothing
+  through, and the virtual display driver's setup.
+
+  Only Windows was affected.
+
 Version v0.3.65 — December 3, 2026
 
 Streaming from a Mac works again.

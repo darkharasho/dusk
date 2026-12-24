@@ -1,5 +1,25 @@
 # Release Notes
 
+Version v0.3.68 — December 24, 2026
+
+Streaming a screen sized to the other device works on Windows.
+
+## Changes
+
+- **Turning on "Stream a screen sized to the other device" made the virtual
+  screen disappear on Windows.** Dusk adds the screen sizes people actually
+  have to the virtual display's list, and the driver offers every size at
+  every refresh rate in its list. With the ten rates the driver ships with,
+  that came to around 280 modes, and past about 75 the driver cannot put its
+  screen up at all, so there was nothing to stream and the setting failed.
+  Dusk now offers 60 and 120 Hz at each size, which keeps the list well
+  inside what the driver can handle.
+
+  A device that streams at another rate, such as 144 Hz, gets the host's own
+  screen instead, as it did before the setting existed.
+
+  Only Windows was affected.
+
 Version v0.3.67 — December 24, 2026
 
 The Windows firewall and virtual display steps now finish.

@@ -343,7 +343,9 @@ jobs:
           set -euo pipefail
           gh release download "$CLIENT_TAG" --repo "$CLIENT_REPO" \
             --pattern 'dusk-client-windows-x64.zip' --dir /tmp/client
-          unzip -q /tmp/client/dusk-client-windows-x64.zip -d /tmp/client/deploy
+          # Python, not unzip: the Windows image stopped shipping unzip.
+          python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+            /tmp/client/dusk-client-windows-x64.zip /tmp/client/deploy
           ./scripts/stage-client.sh /tmp/client/deploy
 
       - name: Stage Sunshine

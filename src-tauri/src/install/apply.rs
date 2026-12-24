@@ -677,7 +677,9 @@ mod tests {
     fn the_firewall_script_replaces_rules_rather_than_stacking_them() {
         let script = firewall_script(HOST, DUSK);
         for (name, _, _) in FIREWALL_RULES {
-            let delete = script.find(&format!("delete rule 'name={name}'")).expect(name);
+            let delete = script
+                .find(&format!("delete rule 'name={name}'"))
+                .expect(name);
             let add = script.find(&format!("add rule 'name={name}'")).expect(name);
             assert!(delete < add, "{name}");
         }

@@ -241,7 +241,11 @@ fn firewall_step(platform: HostPlatform, open: bool) -> Step {
             StepId::Firewall,
             "Open the firewall for hosting",
             "Adds inbound rules for hosting and for Dusk itself.",
-            if open { StepState::Done } else { StepState::Todo },
+            if open {
+                StepState::Done
+            } else {
+                StepState::Todo
+            },
             true,
         ),
         HostPlatform::Linux => step(
@@ -459,6 +463,9 @@ mod tests {
 
     #[test]
     fn windows_firewall_rules_already_in_place_count_as_done() {
-        assert_eq!(firewall_step(HostPlatform::Windows, true).state, StepState::Done);
+        assert_eq!(
+            firewall_step(HostPlatform::Windows, true).state,
+            StepState::Done
+        );
     }
 }

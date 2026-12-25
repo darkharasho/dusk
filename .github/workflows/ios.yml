@@ -14,6 +14,9 @@ name: iOS
 on:
   push:
     tags: ["v*"]
+    # Temporary: `workflow_dispatch` only works for a workflow that is on
+    # main, and this one is not yet. Remove when the phone branch merges.
+    branches: ["sai/58c0d7a6"]
   pull_request:
     paths:
       - "src/phone/**"
@@ -127,7 +130,15 @@ jobs:
           KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -o pipefail
+          # The certificate and team carry the publisher's legal name, and
+          # this repository's logs are public.
+          redact() {
+            sed -E -e 's/((Apple|iPhone|iOS) (Distribution|Development|Developer)|Developer ID [A-Za-z]+): [^"(]*/\1: [redacted] /g' \
+                   -e 's/([Tt]eam(Name)?[ =:]+)"[^"]*"/\1"[redacted]"/g'
+          }
           KEY_PATH="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          trap 'rm -f "$KEY_PATH"' EXIT
           printf '%s' "$KEY" > "$KEY_PATH"
           AUTH=(-allowProvisioningUpdates
             -authenticationKeyPath "$KEY_PATH"
@@ -144,7 +155,7 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            archive
+            archive 2>&1 | redact
 
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
@@ -162,8 +173,7 @@ jobs:
 
           xcodebuild -exportArchive -archivePath "$ARCHIVE" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
-          rm -f "$KEY_PATH"
+            -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" 2>&1 | redact
 
       - name: Shipped
         if: steps.upload.outcome == 'success'

@@ -534,9 +534,16 @@ mod tests {
 
     #[test]
     fn host_os_is_spelled_the_way_the_fork_reads_it() {
-        // The fork matches `type == "host_os"` and `os == "linux"`
-        // (duskchannel.cpp); a rename would silently turn its scroll
-        // workaround off.
+        // The fork matches `type == "host_os"` and `os` against "linux" and
+        // "macos" (duskchannel.cpp); a rename would silently turn off its
+        // scroll workaround, or its pointer and Cmd keys on a Mac.
+        assert_eq!(
+            line(&ToClient::HostOs {
+                os: crate::peer::HostOs::Macos
+            })
+            .unwrap(),
+            "{\"type\":\"host_os\",\"os\":\"macos\"}\n"
+        );
         assert_eq!(
             line(&ToClient::HostOs {
                 os: crate::peer::HostOs::Linux

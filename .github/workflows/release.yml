@@ -40,7 +40,7 @@ env:
   # real repair is in the client's packaging, and when it lands this moves
   # forward again rather than staying pinned by habit.
   CLIENT_REPO: darkharasho/dusk-client
-  CLIENT_TAG: dusk-v0.2.14
+  CLIENT_TAG: dusk-v0.2.16
 
   # The Sunshine this Dusk ships: its installer on Linux and Windows, and the
   # app itself inside Dusk on macOS (scripts/stage-host-macos.sh). Pinned for

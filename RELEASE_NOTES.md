@@ -1,5 +1,30 @@
 # Release Notes
 
+Version v0.3.73 — December 25, 2026
+
+Streaming from a Mac shows a pointer, and Ctrl+C and Ctrl+V work there.
+
+## Changes
+
+- **There is always a pointer when you stream from a Mac.** A Mac sometimes
+  leaves its own pointer out of the picture, and Dusk hid yours while the
+  stream had the mouse, so there was none at all. Dusk now keeps your pointer
+  visible on a Mac's desktop. When the Mac does send its own, you will see it
+  just behind yours. Ctrl+Alt+Shift+C hides yours again, and a game that
+  takes the mouse still hides it.
+
+- **Ctrl+C and Ctrl+V copy and paste on a Mac.** Streaming to Windows or
+  Linux, they are now sent as the Cmd+C and Cmd+V a Mac expects. Use the
+  right Ctrl key to send a plain Ctrl+C, which stops a command in the Mac's
+  Terminal.
+
+- **Clicking "Release the mouse" in the overlay releases it.** Letting go of
+  that click landed on the stream, which took the pointer straight back, so
+  the row looked as if it did nothing. "Open Dusk" had the same trouble.
+
+These need the new version on the machine you are sitting at. The Mac can
+stay as it is.
+
 Version v0.3.72 — December 25, 2026
 
 A Mac whose hosting got stuck comes back by itself.

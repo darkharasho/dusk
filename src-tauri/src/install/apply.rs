@@ -79,6 +79,11 @@ pub async fn install_embedded(helper: &Path) -> Result<(), ApplyError> {
             &["bootout", &format!("{domain}/{MACOS_LABEL}")],
         )
         .await;
+        if !crate::host::platform::wait_until_unloaded().await {
+            return Err(ApplyError::Failed(
+                "the hosting that was already running has not finished stopping".into(),
+            ));
+        }
         std::fs::remove_file(&plist).map_err(|e| ApplyError::Failed(e.to_string()))?;
     }
     register_launch_agent(&embedded::program(helper))

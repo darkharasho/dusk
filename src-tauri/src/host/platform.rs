@@ -6,6 +6,8 @@
 //! rotting between releases.
 #![allow(dead_code)]
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 
 use super::service::{self, Run};
@@ -630,6 +632,30 @@ fn not_installed() -> HostError {
 /// than killing the process — launchd would just start it again.
 const MACOS_LABEL: &str = "dev.lizardbyte.sunshine";
 
+/// How long a booted-out job may take to leave launchd. It kills a process
+/// that ignores the request after five seconds; the rest is for a Mac that
+/// is busy, which one that has just started up is.
+const MACOS_UNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
+const MACOS_UNLOAD_POLL: Duration = Duration::from_millis(200);
+
+/// Wait for a booted-out hosting job to leave launchd. False if it is still
+/// there after [`MACOS_UNLOAD_TIMEOUT`].
+///
+/// `bootout` answers before the job is gone: launchd keeps listing it until
+/// the process exits, or five seconds later when it kills one that will not.
+/// A start in that window sees a loaded job, kickstarts it, is told that
+/// worked, and then launchd removes it — seen on a Mac whose stuck host was
+/// restarted and never came back.
+pub(crate) async fn wait_until_unloaded() -> bool {
+    service::wait_until(MACOS_UNLOAD_TIMEOUT, MACOS_UNLOAD_POLL, || async {
+        matches!(
+            service::run("launchctl", &["list", MACOS_LABEL]).await,
+            Ok(run) if !run.ok()
+        )
+    })
+    .await
+}
+
 pub struct MacosHost;
 
 impl MacosHost {
@@ -776,7 +802,15 @@ impl HostBackend for MacosHost {
                 service::LIFECYCLE_TIMEOUT,
             )
             .await?,
-        )
+        )?;
+
+        if wait_until_unloaded().await {
+            Ok(())
+        } else {
+            Err(HostError::Failed(
+                "Hosting was told to stop but has not finished stopping.".into(),
+            ))
+        }
     }
 
     async fn set_credentials(&self, credentials: &Credentials) -> Result<(), HostError> {

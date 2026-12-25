@@ -63,6 +63,21 @@ impl Run {
     }
 }
 
+/// Ask `done` every `every` until it says yes, for at most `budget`. Whether
+/// it ever did.
+pub async fn wait_until<F, Fut>(budget: Duration, every: Duration, mut done: F) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let waiting = async {
+        while !done().await {
+            tokio::time::sleep(every).await;
+        }
+    };
+    tokio::time::timeout(budget, waiting).await.is_ok()
+}
+
 pub async fn run(program: &str, args: &[&str]) -> Result<Run, HostError> {
     run_for(program, args, TIMEOUT).await
 }
@@ -320,6 +335,27 @@ pub fn gui_domain_or_default() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_job_that_lingers_after_being_unloaded_is_waited_out() {
+        // launchd went on listing the booted-out host for five seconds, and
+        // a start that did not wait kickstarted a job about to be removed.
+        let looks = std::cell::Cell::new(0);
+        let gone = wait_until(Duration::from_secs(5), Duration::from_millis(1), || {
+            looks.set(looks.get() + 1);
+            let gone = looks.get() == 4;
+            async move { gone }
+        })
+        .await;
+        assert!(gone);
+        assert_eq!(looks.get(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_job_that_never_leaves_is_given_up_on() {
+        let budget = Duration::from_millis(20);
+        assert!(!wait_until(budget, Duration::from_millis(1), || async { false }).await);
+    }
 
     #[test]
     fn the_childs_exit_code_is_propagated_not_powershells() {

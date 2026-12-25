@@ -1,5 +1,23 @@
 # Release Notes
 
+Version v0.3.72 — December 25, 2026
+
+A Mac whose hosting got stuck comes back by itself.
+
+## Changes
+
+- **Restarting hosting on a Mac could leave it off.** When a Mac's hosting
+  stops answering, Dusk on that Mac notices after about a minute and a half
+  and restarts it. macOS takes a few seconds to finish stopping the old one,
+  and Dusk could start it again inside those seconds, which did nothing: the
+  old one then went away and the Mac was left not hosting at all. Dusk now
+  waits until it has really stopped before starting it. Turning hosting off
+  and straight back on, and setting it up again after moving Dusk, had the
+  same gap and are fixed too.
+
+  The Mac has to run this version for this to help. The connection that ran
+  into the stuck hosting still fails; connect again once the Mac is back.
+
 Version v0.3.71 — December 24, 2026
 
 The pointer works the way Parsec's does, out of the box.

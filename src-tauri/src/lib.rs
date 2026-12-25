@@ -182,7 +182,7 @@ pub fn run() {
     // First of all, and only here: the CLI paths above this in `main` print
     // for whoever typed them, and one of them piped somewhere is exactly the
     // case this must not capture.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     applog::to_file();
 
     // Above everything it might explain: a machine with two ways onto one
@@ -353,6 +353,10 @@ pub fn run() {
                 // cannot start.
                 #[cfg(target_os = "linux")]
                 host::pointer_watch_kwin::Watcher::spawn(state.clone());
+                // Windows answers the same questions directly, and better:
+                // it can say whether the cursor was confined or hidden.
+                #[cfg(windows)]
+                host::pointer_watch_windows::spawn(state.clone());
                 cert_pairing::reconcile::Reconciler::spawn(state.clone());
                 host::watchdog::spawn(state.clone());
                 poller::spawn(handle, state);

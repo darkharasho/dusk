@@ -104,6 +104,28 @@ const NOT_GAMES: &[&str] = &[
     "plasmashell",
     "dusk",
     "sai",
+    // Dusk's own stream window, on a machine that is also a client. Seen on
+    // the Bazzite host: every stream it watched from Windows was logged as
+    // `com.moonlight_stream.Moonlight` taking the pointer.
+    "com.moonlight_stream.moonlight",
+    "moonlight",
+    // Windows, where the name is the program's file name without `.exe`
+    // rather than a window class. The same categories as above.
+    "explorer",
+    "chrome",
+    "msedge",
+    "brave",
+    "vivaldi",
+    "opera",
+    "discord",
+    "telegram",
+    "obs64",
+    "windowsterminal",
+    "powershell",
+    "pwsh",
+    "cmd",
+    "sai-rs",
+    "sunshine",
 ];
 
 /// What the stream should be sending for the pointer.
@@ -167,6 +189,52 @@ pub fn intent_of_with(
     }
 
     intent_of(resource_class, fullscreen)
+}
+
+/// What a Windows host's focused window is doing with the pointer, as
+/// Windows reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WindowsSample {
+    /// The focused window's program, as its file name without `.exe`.
+    pub program: String,
+    /// Whether the focused window covers the whole of its monitor.
+    pub fullscreen: bool,
+    /// Whether the cursor is confined to less than the whole desktop.
+    pub clipped: bool,
+    /// Whether the cursor is hidden.
+    pub cursor_hidden: bool,
+    /// Whether Windows sees a mouse attached at all.
+    pub mouse_present: bool,
+}
+
+/// What a Windows host's focused window wants.
+///
+/// Windows can report the signal Wayland hides: whether the cursor has been
+/// confined or hidden. A mouselook game does both, so either one, on a
+/// fullscreen window, is taken as the game asking for the pointer, ahead of
+/// the name-based rule. That includes a browser: a fullscreen browser game
+/// that locks the pointer gets it.
+///
+/// "Hidden" only counts when a mouse is attached. A host streamed to with no
+/// mouse of its own, which is most of them, has its cursor hidden all the
+/// time, whatever has focus — measured on a Windows 11 host, where the
+/// cursor read as hidden with Dusk's own window in front.
+///
+/// Without either signal, the window gets the same name-based rule as KDE,
+/// with the program name standing in for the window class. Names the user
+/// has ruled out beat everything, as they do there.
+pub fn intent_of_windows(sample: &WindowsSample, also_denied: &[String]) -> PointerIntent {
+    if !sample.fullscreen {
+        return PointerIntent::Free;
+    }
+    let program = folded(&sample.program);
+    if also_denied.iter().any(|denied| folded(denied) == program) {
+        return PointerIntent::Free;
+    }
+    if sample.clipped || (sample.mouse_present && sample.cursor_hidden) {
+        return PointerIntent::Locked;
+    }
+    intent_of(&sample.program, true)
 }
 
 pub fn intent_of(resource_class: &str, fullscreen: bool) -> PointerIntent {
@@ -331,5 +399,80 @@ mod tests {
         assert_eq!(intent_of("  steam  ", true), PointerIntent::Free);
         assert_eq!(intent_of("KONSOLE", true), PointerIntent::Free);
         assert_eq!(intent_of("  steam_app_99  ", true), PointerIntent::Locked);
+    }
+
+    fn sample(program: &str) -> WindowsSample {
+        WindowsSample {
+            program: program.into(),
+            fullscreen: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_windowed_program_on_windows_never_takes_the_pointer() {
+        let s = WindowsSample {
+            fullscreen: false,
+            clipped: true,
+            cursor_hidden: true,
+            mouse_present: true,
+            ..sample("game")
+        };
+        assert_eq!(intent_of_windows(&s, &[]), PointerIntent::Free);
+    }
+
+    #[test]
+    fn a_confined_cursor_takes_the_pointer_even_in_a_browser() {
+        let s = WindowsSample {
+            clipped: true,
+            ..sample("chrome")
+        };
+        assert_eq!(intent_of_windows(&s, &[]), PointerIntent::Locked);
+    }
+
+    #[test]
+    fn a_hidden_cursor_counts_only_with_a_mouse_attached() {
+        // The headless host: no mouse, so the cursor is always hidden, and
+        // the desktop must not read as a game.
+        let headless = WindowsSample {
+            cursor_hidden: true,
+            mouse_present: false,
+            ..sample("explorer")
+        };
+        assert_eq!(intent_of_windows(&headless, &[]), PointerIntent::Free);
+
+        let with_mouse = WindowsSample {
+            mouse_present: true,
+            ..headless
+        };
+        assert_eq!(intent_of_windows(&with_mouse, &[]), PointerIntent::Locked);
+    }
+
+    #[test]
+    fn without_a_signal_windows_falls_back_to_the_name_rule() {
+        assert_eq!(
+            intent_of_windows(&sample("msedge"), &[]),
+            PointerIntent::Free
+        );
+        assert_eq!(
+            intent_of_windows(&sample("Explorer"), &[]),
+            PointerIntent::Free
+        );
+        assert_eq!(
+            intent_of_windows(&sample("eldenring"), &[]),
+            PointerIntent::Locked
+        );
+    }
+
+    #[test]
+    fn a_program_the_user_ruled_out_on_windows_stays_free() {
+        let s = WindowsSample {
+            clipped: true,
+            ..sample("MyGame")
+        };
+        assert_eq!(
+            intent_of_windows(&s, &["mygame".to_string()]),
+            PointerIntent::Free
+        );
     }
 }

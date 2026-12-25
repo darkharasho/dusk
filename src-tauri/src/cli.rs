@@ -498,6 +498,7 @@ async fn build(host: &dyn HostBackend, credentials: &CredentialStore) -> install
         credentials.load().await.is_some(),
         &install::apply::linux_input_path().await,
         install::display_driver::installed(),
+        install::apply::firewall_open(),
     )
 }
 
@@ -624,6 +625,7 @@ mod tests {
             managed,
             &InputPath::Ready,
             false,
+            false,
         )
         .steps
     }
@@ -685,6 +687,7 @@ mod tests {
             true,
             &InputPath::Ready,
             false,
+            false,
         )
         .steps;
         assert!(s
@@ -722,6 +725,7 @@ mod tests {
             SupportTier::Experimental,
             true,
             &InputPath::Ready,
+            false,
             false,
         )
         .steps;

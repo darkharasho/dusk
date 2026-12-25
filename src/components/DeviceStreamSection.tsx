@@ -30,6 +30,18 @@ function codecDefault(codec: Codec): string {
  * the pointer even with the global switch on, and the only visible sign is a
  * camera that turns. Naming both halves is what stops that reading as a bug.
  */
+/**
+ * The "Use default" choice, saying what the default currently comes to.
+ *
+ * It used to read "Use default (only for the desktop)", which sounds like the
+ * desktop gets a free pointer by default. It meant the global setting, which
+ * only ever applies to the desktop — and with that setting off, a desktop
+ * stream held the pointer while the label said otherwise.
+ */
+export function defaultCursorLabel(global: boolean): string {
+  return global ? "Use default (free on the desktop)" : "Use default (held, the global setting is off)";
+}
+
 export function cursorOverrideDetail(global: boolean): string {
   return global
     ? "The desktop lets the pointer leave, as the global setting says; everything else holds it, because a game that turns the camera with the mouse cannot use a free pointer."
@@ -197,7 +209,7 @@ export function DeviceStreamSection({ deviceId, override, defaults }: Props) {
                 change({ freeCursor: e.target.value === "" ? null : e.target.value === "yes" })
               }
             >
-              <option value="">Use default (only for the desktop)</option>
+              <option value="">{defaultCursorLabel(defaults.freeCursor)}</option>
               <option value="yes">Always</option>
               <option value="no">Never</option>
             </select>

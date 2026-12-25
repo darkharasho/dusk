@@ -90,6 +90,7 @@ pub fn build(
     managed: bool,
     input: &InputPath,
     virtual_display: bool,
+    firewall_open: bool,
 ) -> Setup {
     let installed = !matches!(status, HostStatus::NotInstalled);
     let running = matches!(status, HostStatus::Installed { running: true, .. });
@@ -130,7 +131,7 @@ pub fn build(
         ),
     ];
 
-    steps.push(firewall_step(platform));
+    steps.push(firewall_step(platform, firewall_open));
 
     match platform {
         HostPlatform::Macos => {
@@ -225,7 +226,7 @@ pub fn build(
     Setup { steps }
 }
 
-fn firewall_step(platform: HostPlatform) -> Step {
+fn firewall_step(platform: HostPlatform, open: bool) -> Step {
     match platform {
         // macOS prompts the first time Sunshine listens, and its firewall is
         // off by default, so there is nothing sensible to automate.
@@ -240,7 +241,11 @@ fn firewall_step(platform: HostPlatform) -> Step {
             StepId::Firewall,
             "Open the firewall for hosting",
             "Adds inbound rules for hosting and for Dusk itself.",
-            StepState::Todo,
+            if open {
+                StepState::Done
+            } else {
+                StepState::Todo
+            },
             true,
         ),
         HostPlatform::Linux => step(
@@ -281,6 +286,7 @@ mod tests {
             true,
             input,
             false,
+            false,
         )
         .steps
         .into_iter()
@@ -316,6 +322,7 @@ mod tests {
             false,
             &InputPath::NeedsRule,
             false,
+            false,
         );
         let install = setup
             .steps
@@ -335,6 +342,7 @@ mod tests {
             SupportTier::Supported,
             false,
             &InputPath::NeedsRule,
+            false,
             false,
         );
         let by = |id: StepId| {
@@ -360,6 +368,7 @@ mod tests {
             true,
             &InputPath::Ready,
             false,
+            false,
         );
         for id in [StepId::ScreenRecording, StepId::Accessibility] {
             let s = setup.steps.iter().find(|s| s.id == id).unwrap();
@@ -379,6 +388,7 @@ mod tests {
             true,
             &InputPath::Ready,
             false,
+            false,
         );
         let vd = setup.steps.iter().find(|s| s.id == StepId::VirtualDisplay);
         assert!(vd.is_none() || matches!(vd.unwrap().state, StepState::NotNeeded { .. }));
@@ -395,6 +405,7 @@ mod tests {
             true,
             &InputPath::Ready,
             false,
+            false,
         );
         let vd = win
             .steps
@@ -410,6 +421,7 @@ mod tests {
             SupportTier::Supported,
             true,
             &InputPath::Ready,
+            false,
             false,
         );
         let vd = linux
@@ -429,6 +441,7 @@ mod tests {
             true,
             &InputPath::Ready,
             true,
+            false,
         );
         let vd = setup
             .steps
@@ -440,10 +453,19 @@ mod tests {
 
     #[test]
     fn windows_offers_to_do_the_firewall_and_macos_does_not() {
-        let win = firewall_step(HostPlatform::Windows);
+        let win = firewall_step(HostPlatform::Windows, false);
         assert!(win.automatable);
-        let mac = firewall_step(HostPlatform::Macos);
+        assert_eq!(win.state, StepState::Todo);
+        let mac = firewall_step(HostPlatform::Macos, false);
         assert!(!mac.automatable);
         assert_eq!(mac.state, StepState::Unknown);
+    }
+
+    #[test]
+    fn windows_firewall_rules_already_in_place_count_as_done() {
+        assert_eq!(
+            firewall_step(HostPlatform::Windows, true).state,
+            StepState::Done
+        );
     }
 }

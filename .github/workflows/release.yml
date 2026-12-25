@@ -343,7 +343,9 @@ jobs:
           set -euo pipefail
           gh release download "$CLIENT_TAG" --repo "$CLIENT_REPO" \
             --pattern 'dusk-client-windows-x64.zip' --dir /tmp/client
-          unzip -q /tmp/client/dusk-client-windows-x64.zip -d /tmp/client/deploy
+          # Python, not unzip: the Windows image stopped shipping unzip.
+          python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+            /tmp/client/dusk-client-windows-x64.zip /tmp/client/deploy
           ./scripts/stage-client.sh /tmp/client/deploy
 
       - name: Stage Sunshine
@@ -361,8 +363,56 @@ jobs:
       # setup.exe that installs without administrator rights. Dusk itself does
       # not need elevation to run — only the Sunshine service control inside
       # it does, and that prompts when used.
+      # Signed with the account every Windows app here uses (Azure Artifact
+      # Signing). The sign command lives in its own config file, merged in only
+      # here, so a local or CI build without the secrets still builds.
+      - name: Check the Windows signing secrets are set
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          foreach ($name in 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET') {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { Write-Error "$name is not set"; exit 1 }
+          }
+
+      - name: Install the signing tool
+        run: cargo install --locked artifact-signing-cli
+
       - name: Build
-        run: npm run tauri build -- --bundles msi,nsis
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: npm run tauri build -- --bundles msi,nsis --config src-tauri/tauri.windows-sign.json
+
+      - name: Verify the Windows build is signed
+        shell: pwsh
+        run: |
+          # The installers, and the dusk.exe inside each one. Not the dusk.exe
+          # in target/release: Tauri rewrites that copy for each installer
+          # type after signing it, so it is not what ships and reads as
+          # unsigned.
+          $bundle = 'src-tauri/target/release/bundle'
+          $setup = Get-ChildItem "$bundle/nsis" -Filter *-setup.exe | Select-Object -First 1
+          $msi = Get-ChildItem "$bundle/msi" -Filter *.msi | Select-Object -First 1
+          if (-not $setup -or -not $msi) { Write-Error "expected a setup.exe and an msi"; exit 1 }
+
+          $out = Join-Path $env:RUNNER_TEMP 'signed-check'
+          & 7z x $setup.FullName "-o$out\nsis" -y | Out-Null
+          Start-Process msiexec.exe -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$out\msi`"" -Wait
+
+          $files = @($setup, $msi) +
+                   @(Get-ChildItem "$out\nsis", "$out\msi" -Recurse -Filter dusk.exe)
+          if ($files.Count -lt 4) { Write-Error "could not find dusk.exe inside both installers"; exit 1 }
+          # Only the status is printed: the signer's subject is a personal
+          # name and must not reach a public log.
+          foreach ($f in $files) {
+            $status = (Get-AuthenticodeSignature $f.FullName).Status
+            Write-Host "$($f.Name): $status"
+            if ($status -ne 'Valid') { Write-Error "$($f.Name) is not validly signed"; exit 1 }
+          }
 
       - name: Collect artifacts
         shell: bash

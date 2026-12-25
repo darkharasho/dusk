@@ -23,6 +23,10 @@ set -euo pipefail
 
 TARGET=x86_64-pc-windows-msvc
 
+# The newest Windows SDK in xwin's manifest (10.0.26100) is missing its x86_64
+# headers, which fails CRT setup outright. 22621 has everything the build needs.
+export XWIN_SDK_VERSION="${XWIN_SDK_VERSION:-10.0.22621}"
+
 # A rustup install puts these here but only wires up PATH in an interactive
 # shell's profile, which this is not.
 [[ -d "$HOME/.cargo/bin" ]] && PATH="$HOME/.cargo/bin:$PATH"

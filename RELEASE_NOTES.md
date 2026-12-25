@@ -1,5 +1,158 @@
 # Release Notes
 
+Version v0.3.72 — December 25, 2026
+
+A Mac whose hosting got stuck comes back by itself.
+
+## Changes
+
+- **Restarting hosting on a Mac could leave it off.** When a Mac's hosting
+  stops answering, Dusk on that Mac notices after about a minute and a half
+  and restarts it. macOS takes a few seconds to finish stopping the old one,
+  and Dusk could start it again inside those seconds, which did nothing: the
+  old one then went away and the Mac was left not hosting at all. Dusk now
+  waits until it has really stopped before starting it. Turning hosting off
+  and straight back on, and setting it up again after moving Dusk, had the
+  same gap and are fixed too.
+
+  The Mac has to run this version for this to help. The connection that ran
+  into the stuck hosting still fails; connect again once the Mac is back.
+
+Version v0.3.71 — December 24, 2026
+
+The pointer works the way Parsec's does, out of the box.
+
+## Changes
+
+- **A pointer on the desktop, held by a game, by default.** "Let the
+  pointer leave the stream" and "Follow what the other machine has in focus"
+  are now on unless you turn them off. A stream of the desktop starts with a
+  pointer that can walk off the edge onto your other monitor, and when a
+  fullscreen game on the other machine takes the mouse, the stream holds it
+  for the game and gives it back when the game is done.
+
+  Both used to start off, and Dusk had written "off" into every settings
+  file whether or not anyone chose it, so this release turns them on once on
+  machines that already have Dusk. Turn either off again and it stays off.
+
+- **"Use default" says what the default is.** A machine's pointer choice
+  read "Use default (only for the desktop)", which sounded like the desktop
+  gets a free pointer by default. It meant the global setting, so with that
+  off, a desktop stream held the pointer while the label said otherwise. It
+  now says "free on the desktop" or "held, the global setting is off".
+
+Version v0.3.70 — December 24, 2026
+
+A signed Windows installer, and a session ended from the stream looks ended.
+
+## Changes
+
+- **Dusk for Windows is signed.** The installers and Dusk itself now carry a
+  code signature, so Windows knows who published them and SmartScreen stops
+  treating them as unknown downloads.
+
+- **Ending a session from the stream's overlay looked like it left it
+  running.** The host had quit, but Dusk asked it at the one moment it was
+  still quitting — a Windows host is also putting its displays back — and
+  then not again for five seconds, so the card said "End it on the host" and
+  invited a second press. Dusk now asks again shortly after a stream ends,
+  and the card catches up within a few seconds.
+
+- **"Follow what the other machine has in focus" says which machine it
+  belongs on.** It is set on the machine being streamed from.
+
+- **A machine that is also a client no longer reads its own stream window
+  as a game.** Watching a stream on a KDE machine reported the stream window
+  as taking that machine's pointer.
+
+Version v0.3.69 — December 24, 2026
+
+Streams from a Windows machine follow what its games do with the mouse.
+
+## Changes
+
+- **"Follow the host's pointer" works with Windows machines.** Until now
+  only a machine running KDE could say when a game took the mouse. A Windows
+  machine can now too, and it has a better answer to give: Windows reports
+  when the focused window confines or hides the cursor, which is exactly what
+  a game that turns its camera with the mouse does. When that happens, the
+  stream switches to sending movement and says so on screen; when the game
+  lets go, the pointer comes back.
+
+  Without that signal, a fullscreen window is judged by its program name the
+  same way it is on KDE, and the list of things that are not games now
+  includes Windows browsers, terminals, chat apps and the desktop itself. A
+  hidden cursor only counts on a machine with a mouse plugged in, because a
+  machine streamed to with no mouse of its own hides its cursor all the
+  time.
+
+  Turn it on under Settings → Streaming on the machine you stream from.
+
+- **Dusk on Windows keeps a log.** What Dusk reports about itself now goes
+  to `dusk.log` beside the stream logs, as it already did on macOS, instead
+  of nowhere.
+
+Version v0.3.68 — December 24, 2026
+
+Streaming a screen sized to the other device works on Windows.
+
+## Changes
+
+- **Turning on "Stream a screen sized to the other device" made the virtual
+  screen disappear on Windows.** Dusk adds the screen sizes people actually
+  have to the virtual display's list, and the driver offers every size at
+  every refresh rate in its list. With the ten rates the driver ships with,
+  that came to around 280 modes, and past about 75 the driver cannot put its
+  screen up at all, so there was nothing to stream and the setting failed.
+  Dusk now offers 60 and 120 Hz at each size, which keeps the list well
+  inside what the driver can handle.
+
+  A device that streams at another rate, such as 144 Hz, gets the host's own
+  screen instead, as it did before the setting existed.
+
+  Only Windows was affected.
+
+Version v0.3.67 — December 24, 2026
+
+The Windows firewall and virtual display steps now finish.
+
+## Changes
+
+- **"Open the firewall for hosting" never showed as done on Windows.** The
+  rules went in, but Dusk never looked for them, so the step stayed on the
+  list however many times it was pressed, and each press added another copy
+  of every rule. Dusk now reads the firewall's rules and marks the step done
+  when they are there, and pressing it again replaces the rules instead of
+  adding more.
+
+- **"Add a virtual display" did nothing on Windows.** Windows only installs a
+  driver from a publisher it has not been told to trust after asking, and
+  the part of Dusk that installs it has no window to ask in, so the install
+  was refused. Dusk now trusts the driver's signer for the length of the
+  install, after checking the signature is valid and made by the one
+  certificate Dusk expects, and takes that trust back straight afterwards.
+
+  Only Windows was affected.
+
+Version v0.3.66 — December 23, 2026
+
+Install hosting works on Windows when Dusk carries the installer.
+
+## Changes
+
+- **Installing hosting on Windows failed with "This installation package
+  could not be opened."** The installer Dusk carries was fine; the way Dusk
+  named it was not. Windows gives Dusk some of its own folders in a long form
+  that starts with `\\?\`, and the Windows installer refuses a package named
+  that way. Dusk now passes the ordinary form to every program it starts, so
+  Install hosting goes through.
+
+  The same fix covers two quieter cases: the firewall rules Dusk adds for
+  hosting, which could name a program that never matched and so let nothing
+  through, and the virtual display driver's setup.
+
+  Only Windows was affected.
+
 Version v0.3.65 — December 3, 2026
 
 Streaming from a Mac works again.

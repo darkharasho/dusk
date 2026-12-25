@@ -1077,11 +1077,12 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dusk"
-version = "0.3.65"
+version = "0.3.72"
 dependencies = [
  "arboard",
  "async-trait",
  "base64 0.23.1",
+ "dunce",
  "dusk-core",
  "futures-util",
  "gethostname 0.5.0",

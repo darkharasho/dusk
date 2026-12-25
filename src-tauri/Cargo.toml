@@ -1,6 +1,6 @@
 [package]
 name = "dusk"
-version = "0.3.65"
+version = "0.3.72"
 description = "Your machines, one app: host and stream across them"
 edition = "2021"
 license = "GPL-3.0-or-later"
@@ -26,6 +26,9 @@ dusk-core = { path = "core" }
 # `tray-icon` because Dusk replaces Sunshine's menu bar item with its own;
 # `image-png` so the tray can be built from the icon already in `icons/`.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# Strips the `\\?\` prefix Windows paths can carry; programs Dusk hands a path
+# to, such as msiexec, refuse it.
+dunce = "1"
 serde = { version = "1", features = ["derive"] }
 # `preserve_order` keeps Sunshine's state file in its own key order when
 # Dusk rewrites it.
@@ -100,7 +103,7 @@ winreg = "0.52"
 # the clipboard sequence number, so the clipboard is read only when it changed.
 # The version the rest of the tree already pulls in. The service control
 # manager, so the host's status is a query rather than a process every poll.
-windows-sys = { version = "0.59", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Services"] }
+windows-sys = { version = "0.59", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Services", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 # rustls rather than the platform TLS stack: both Sunshine's GameStream port
 # and its config API serve self-signed certificates, and client-certificate

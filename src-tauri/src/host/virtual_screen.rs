@@ -34,34 +34,36 @@
 /// The common monitors in each shape, plus the laptops and handhelds whose
 /// panels are a size of their own. A size missing here still streams, just
 /// at the nearest listed size of the same shape.
+///
+/// **There is room for about thirty of these**, and adding one means taking
+/// one out — see [`MAX_MODES`], which is a measured limit of the driver and
+/// not a preference. What the list has to cover is every *shape*, because
+/// [`best_mode`] answers a size it does not hold with the largest listed one
+/// of the same shape that fits inside it: a shape missing streams with bars,
+/// a size missing streams slightly smaller and nobody can see it. So the
+/// sizes below are the smallest of each shape that serve the rest, which is
+/// why several obvious panels — 1600x900, 3200x1800, 1440x900, 1680x1050,
+/// 2880x1800, 3840x2400, 5120x2160, 2880x1920, 3000x2000 — are deliberately
+/// absent: each is the same shape as one still here that fits within it.
 pub const MODES: &[(u32, u32)] = &[
     // 16:9
     (1280, 720),
-    (1600, 900),
     (1920, 1080),
     (2560, 1440),
-    (3200, 1800),
     (3840, 2160),
     // 16:10, and the Steam Deck
     (1280, 800),
-    (1440, 900),
-    (1680, 1050),
     (1920, 1200),
     (2560, 1600),
-    (2880, 1800),
-    (3840, 2400),
-    // Ultrawide
+    // Ultrawide. 2560x1080 is also the shape of 5120x2160.
     (2560, 1080),
     (3440, 1440),
     (3840, 1600),
-    (5120, 2160),
     // Super ultrawide
     (3840, 1080),
     (5120, 1440),
-    // 3:2
+    // 3:2, which serves the larger Surfaces by fitting inside them.
     (2256, 1504),
-    (2880, 1920),
-    (3000, 2000),
     // MacBooks
     (2560, 1664),
     (2880, 1864),
@@ -91,7 +93,20 @@ pub const MODES: &[(u32, u32)] = &[
 /// Refresh rates offered at every size. Sunshine sets the client's frame
 /// rate along with its size, and a rate the driver lacks fails the same way
 /// a size does.
-pub const RATES: &[u32] = &[30, 60, 75, 90, 100, 120, 144, 165, 240];
+///
+/// Only two, because the driver multiplies: it offers every size at every
+/// rate, and past roughly 75 modes it cannot report its monitor at all — its
+/// log says "Input buffer is too small for target modes", then "Failed to
+/// report monitor arrival", and there is no virtual screen to stream.
+/// Measured on 25.7.23: 24 sizes at three rates (72 modes) works, 26 at three
+/// (78) does not. 60 and 120 are what clients stream at; a client asking for
+/// another rate falls back to the host's own screen, which is the same as
+/// before this list existed.
+pub const RATES: &[u32] = &[60, 120];
+
+/// The most modes (sizes times rates) written into the driver's list. Below
+/// the measured limit of about 75, with room for the driver's own EDID modes.
+const MAX_MODES: usize = 64;
 
 /// The name the driver's built-in EDID gives its monitor, which is what
 /// Sunshine logs as the display's friendly name.
@@ -180,7 +195,8 @@ pub fn listed_modes(xml: &str) -> Vec<(u32, u32)> {
     modes
 }
 
-/// The driver's settings with [`MODES`] and [`RATES`] added to its lists.
+/// The driver's settings with [`MODES`] added to its sizes and its rates
+/// replaced by [`RATES`], kept under [`MAX_MODES`] in all.
 ///
 /// Everything already listed stays, so a size someone added by hand is not
 /// lost, and everything outside the two lists is left exactly as it was.
@@ -192,21 +208,19 @@ pub fn with_modes(xml: Option<&str>) -> String {
         _ => DEFAULT_SETTINGS,
     };
 
-    let mut modes = listed_modes(xml);
-    for mode in MODES {
-        if !modes.contains(mode) {
-            modes.push(*mode);
+    // The rates are replaced rather than added to: the list the driver ships
+    // with has ten, and ten rates at this many sizes is far past what the
+    // driver can report. See [`RATES`].
+    let rates: Vec<u32> = RATES.to_vec();
+
+    // Dusk's sizes first, then any the file already listed, while they fit.
+    let mut modes: Vec<(u32, u32)> = MODES.to_vec();
+    for mode in listed_modes(xml) {
+        if !modes.contains(&mode) {
+            modes.push(mode);
         }
     }
-    let mut rates: Vec<u32> = inner(xml, "global")
-        .map(|block| all_numbers(block, "g_refresh_rate"))
-        .unwrap_or_default();
-    for rate in RATES {
-        if !rates.contains(rate) {
-            rates.push(*rate);
-        }
-    }
-    rates.sort_unstable();
+    modes.truncate(MAX_MODES / rates.len());
 
     let mut resolutions = String::from("<resolutions>\n");
     for (w, h) in &modes {
@@ -270,6 +284,7 @@ fn number(xml: &str, tag: &str) -> Option<u32> {
     inner(xml, tag)?.trim().parse().ok()
 }
 
+#[cfg(test)]
 fn all_numbers(xml: &str, tag: &str) -> Vec<u32> {
     let close = format!("</{tag}>");
     let mut found = Vec::new();
@@ -638,11 +653,26 @@ mod tests {
     }
 
     #[test]
-    fn adding_modes_keeps_the_rates_and_options_and_comments() {
+    fn the_written_list_stays_under_what_the_driver_can_report() {
         let xml = with_modes(Some(SHIPPED));
         let rates = all_numbers(inner(&xml, "global").unwrap(), "g_refresh_rate");
-        assert!(rates.contains(&244), "a rate already listed stays");
-        assert!(rates.contains(&60) && rates.contains(&75));
+        assert_eq!(
+            rates, RATES,
+            "the shipped ten rates are replaced, not added to"
+        );
+        let modes = listed_modes(&xml);
+        assert!(
+            modes.len() * rates.len() <= MAX_MODES,
+            "{} modes",
+            modes.len() * rates.len()
+        );
+    }
+
+    #[test]
+    fn adding_modes_keeps_the_options_and_comments() {
+        let xml = with_modes(Some(SHIPPED));
+        let rates = all_numbers(inner(&xml, "global").unwrap(), "g_refresh_rate");
+        assert!(rates.contains(&60) && rates.contains(&120));
         assert!(xml.contains("<HardwareCursor>true</HardwareCursor>"));
         assert!(xml.contains("Custom Edid should be named"));
         assert!(xml.contains("<count>1</count>"));

@@ -37,57 +37,52 @@
 ///
 /// **There is room for about thirty of these**, and adding one means taking
 /// one out — see [`MAX_MODES`], which is a measured limit of the driver and
-/// not a preference. What the list has to cover is every *shape*, because
-/// [`best_mode`] answers a size it does not hold with the largest listed one
-/// of the same shape that fits inside it: a shape missing streams with bars,
-/// a size missing streams slightly smaller and nobody can see it. So the
-/// sizes below are the smallest of each shape that serve the rest, which is
-/// why several obvious panels — 1600x900, 3200x1800, 1440x900, 1680x1050,
-/// 2880x1800, 3840x2400, 5120x2160, 2880x1920, 3000x2000 — are deliberately
-/// absent: each is the same shape as one still here that fits within it.
+/// not a preference. [`best_mode`] answers a size it does not hold with the
+/// largest listed one of the same shape that fits inside it, so a shape
+/// missing streams with bars, and a size missing streams smaller. Smaller by
+/// a few per cent is invisible, which is why the phones and tablets share
+/// modes; by half is not — 5120x2160 on 2560x1080 — so the monitors do not.
 pub const MODES: &[(u32, u32)] = &[
     // 16:9
     (1280, 720),
+    (1600, 900),
     (1920, 1080),
     (2560, 1440),
+    (3200, 1800),
     (3840, 2160),
     // 16:10, and the Steam Deck
     (1280, 800),
+    (1440, 900),
+    (1680, 1050),
     (1920, 1200),
     (2560, 1600),
-    // Ultrawide. 2560x1080 is also the shape of 5120x2160.
+    (2880, 1800),
+    (3840, 2400),
+    // Ultrawide
     (2560, 1080),
     (3440, 1440),
     (3840, 1600),
+    (5120, 2160),
     // Super ultrawide
     (3840, 1080),
     (5120, 1440),
-    // 3:2, which serves the larger Surfaces by fitting inside them.
+    // 3:2. 2880x1920 also serves the 3000x2000 Surfaces.
     (2256, 1504),
+    (2880, 1920),
     // MacBooks
     (2560, 1664),
     (2880, 1864),
     (3024, 1964),
     (3456, 2234),
-    // iPads. A tablet watching a desktop is the shape nothing else here
-    // covers: the nearest listed mode for an 11-inch iPad was 2256x1504,
-    // which is 3:2 against the iPad's 1.43 and so streams with bars on a
-    // device whose whole appeal is that the desktop fills it.
+    // iPads: the 4:3 ones, the mini, and the 11-inch, which serves the
+    // 2388x1668 and 2420x1668 panels too.
     (2048, 1536),
+    (2732, 2048),
     (2266, 1488),
     (2360, 1640),
-    (2388, 1668),
-    (2420, 1668),
-    (2732, 2048),
-    (2752, 2064),
-    // iPhones, which are 19.5:9 and were otherwise offered 16:9 or an
-    // ultrawide mode — the first bars a phone, the second crops it.
+    // iPhones, which are 19.5:9 and otherwise get 16:9 or an ultrawide. The
+    // smallest current panel, which fits inside all the others.
     (2532, 1170),
-    (2556, 1179),
-    (2622, 1206),
-    (2778, 1284),
-    (2796, 1290),
-    (2868, 1320),
 ];
 
 /// Refresh rates offered at every size. Sunshine sets the client's frame

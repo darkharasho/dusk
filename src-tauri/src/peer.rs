@@ -539,7 +539,10 @@ async fn pair_for_account(
     eprintln!("dusk: {name} is on this account; pairing without asking");
     Answer::Replied(
         match enter_pin(&credentials, Some(address), pin, name).await {
-            Ok(()) => Message::Accepted,
+            Ok(()) => {
+                crate::cert_pairing::reconcile::Reconciler::after_a_pin(state);
+                Message::Accepted
+            }
             Err(err) => Message::Declined {
                 reason: err.to_string(),
             },
@@ -609,7 +612,10 @@ async fn handle_pair(
     }
 
     match enter_pin(&credentials, Some(address), pin, name).await {
-        Ok(()) => Message::Accepted,
+        Ok(()) => {
+            crate::cert_pairing::reconcile::Reconciler::after_a_pin(state);
+            Message::Accepted
+        }
         Err(err) => Message::Declined {
             reason: err.to_string(),
         },

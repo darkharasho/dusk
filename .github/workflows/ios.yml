@@ -14,9 +14,6 @@ name: iOS
 on:
   push:
     tags: ["v*"]
-    # Temporary: `workflow_dispatch` only works for a workflow that is on
-    # main, and this one is not yet. Remove when the phone branch merges.
-    branches: ["sai/58c0d7a6"]
   pull_request:
     paths:
       - "src/phone/**"

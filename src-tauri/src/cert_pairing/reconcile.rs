@@ -529,6 +529,7 @@ impl Reconciler {
         let Some(credentials) = credentials else {
             return state.store.lock().await.restart_owed;
         };
+        self.drop_repeats(state, &credentials).await;
         let membership = state.account.known_membership().await;
         let host = Local {
             http: &state.http,
@@ -557,6 +558,63 @@ impl Reconciler {
                 state.store.lock().await.restart_owed
             }
         }
+    }
+
+    /// Look for repeated entries for a while after a PIN was taken.
+    ///
+    /// Not at once: the host takes the PIN first and lists the client when
+    /// the client's own half of the pairing finishes, a moment later.
+    pub fn after_a_pin(state: &Arc<AppState>) {
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move {
+            for wait in [2, 5, 15, 30] {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                let Some(credentials) = state.credentials.load().await else {
+                    return;
+                };
+                state.reconciler.drop_repeats(&state, &credentials).await;
+            }
+        });
+    }
+
+    /// Take out all but one entry for any certificate listed more than
+    /// once, which is what locks a device out. See [`state_file::repeats`].
+    async fn drop_repeats(&self, state: &AppState, credentials: &Credentials) {
+        let _one = self.running.lock().await;
+        let ours: Vec<String> = {
+            let store = state.store.lock().await;
+            // The file is ahead of the running host, so an entry in it may
+            // be one the host has never loaded: keeping that one and taking
+            // out the other would leave the device with none.
+            if store.restart_owed {
+                return;
+            }
+            store
+                .account_pairings
+                .iter()
+                .map(|p| p.uuid.clone())
+                .collect()
+        };
+        let Some(files) = files(credentials).await else {
+            return;
+        };
+        let Ok(list) = state_file::read(&files.state) else {
+            return;
+        };
+        let extra = state_file::repeats(&list, &ours);
+        if extra.is_empty() {
+            return;
+        }
+        let Ok(api) = SunshineApi::new(api::DEFAULT_PORT) else {
+            return;
+        };
+        for uuid in &extra {
+            if let Err(err) = api.unpair_client(credentials, uuid).await {
+                eprintln!("dusk: could not remove a repeated pairing: {err}");
+                return;
+            }
+        }
+        eprintln!("dusk: removed {} repeated pairing(s)", extra.len());
     }
 
     /// Plan from what is stored now, apply it to the file at `state_path`

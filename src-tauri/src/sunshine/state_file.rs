@@ -115,6 +115,64 @@ pub fn paired_certs(state: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The entries to take out so that each certificate is listed once.
+///
+/// Pairing with a PIN always adds an entry, even for a client already
+/// listed, and a host with one certificate listed twice answers that client
+/// "not authorised" — so pairing again to fix a problem locks the device
+/// out. An entry whose uuid is in `ours` is the one kept, so that taking the
+/// machine off the account still finds it; otherwise the newest. A disabled
+/// entry is kept only when there is no other.
+pub fn repeats(state: &Value, ours: &[String]) -> Vec<String> {
+    let Ok(Some(list)) = devices(state) else {
+        return Vec::new();
+    };
+    let mut by_cert: Vec<(String, Vec<&Value>)> = Vec::new();
+    for entry in list {
+        let Some(cert) = str_field(entry, "cert").map(normalise_pem) else {
+            continue;
+        };
+        if cert.is_empty() {
+            continue;
+        }
+        match by_cert.iter_mut().find(|(c, _)| *c == cert) {
+            Some((_, entries)) => entries.push(entry),
+            None => by_cert.push((cert, vec![entry])),
+        }
+    }
+    let mut out = Vec::new();
+    for (_, entries) in by_cert.iter().filter(|(_, e)| e.len() > 1) {
+        let uuid = |e: &Value| str_field(e, "uuid").map(str::to_string);
+        // The last of equals wins, which is the newest.
+        let Some(keep) = entries
+            .iter()
+            .filter_map(|e| uuid(e).map(|u| (enabled(e), ours.contains(&u), u)))
+            .enumerate()
+            .max_by_key(|(at, (enabled, ours, _))| (*enabled, *ours, *at))
+            .map(|(_, (_, _, u))| u)
+        else {
+            continue;
+        };
+        out.extend(
+            entries
+                .iter()
+                .filter_map(|e| uuid(e))
+                .filter(|u| *u != keep),
+        );
+    }
+    out
+}
+
+/// Sunshine writes this as text or as a boolean, and an entry without it is
+/// an enabled one.
+fn enabled(entry: &Value) -> bool {
+    match entry.get("enabled") {
+        Some(Value::Bool(on)) => *on,
+        Some(Value::String(on)) => on != "false",
+        _ => true,
+    }
+}
+
 /// Apply Dusk's additions and removals to a parsed state file. `Ok(None)`
 /// means nothing would change, so there is nothing to write.
 pub fn merge(
@@ -175,6 +233,48 @@ pub fn write_atomic(path: &Path, state: &Value) -> Result<(), StateFileError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listing(entries: &[(&str, &str, &str)]) -> Value {
+        let list: Vec<Value> = entries
+            .iter()
+            .map(|(uuid, cert, on)| json!({"name": "x", "cert": cert, "uuid": uuid, "enabled": on}))
+            .collect();
+        json!({"root": {"uniqueid": "H", "named_devices": list}})
+    }
+
+    #[test]
+    fn a_certificate_listed_five_times_keeps_the_newest() {
+        let state = listing(&[
+            ("A", "PHONE", "true"),
+            ("B", "PHONE", "true"),
+            ("X", "OTHER", "true"),
+            ("C", "PHONE", "true"),
+        ]);
+        assert_eq!(repeats(&state, &[]), ["A", "B"]);
+    }
+
+    #[test]
+    fn the_entry_dusk_made_is_the_one_kept() {
+        let state = listing(&[("A", "PHONE", "true"), ("B", "PHONE", "true")]);
+        assert_eq!(repeats(&state, &["A".to_string()]), ["B"]);
+    }
+
+    #[test]
+    fn a_disabled_entry_is_never_kept_over_a_working_one() {
+        let state = listing(&[("A", "PHONE", "true"), ("B", "PHONE", "false")]);
+        assert_eq!(repeats(&state, &["B".to_string()]), ["B"]);
+    }
+
+    #[test]
+    fn a_list_with_no_repeats_is_left_alone() {
+        let state = listing(&[("A", "PHONE", "true"), ("B", "OTHER", "true")]);
+        assert!(repeats(&state, &[]).is_empty());
+        assert!(repeats(&json!({"root": {}}), &[]).is_empty());
+        assert!(repeats(&json!({}), &[]).is_empty());
+        // Entries with no certificate are not copies of each other.
+        let blank = listing(&[("A", "", "true"), ("B", "", "true")]);
+        assert!(repeats(&blank, &[]).is_empty());
+    }
 
     const FIXTURE: &str = r#"{
   "username": "sunny",

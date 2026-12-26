@@ -1250,6 +1250,7 @@ pub async fn accept_pin(
     crate::peer::enter_pin(&credentials, None, &pin, &name)
         .await
         .map_err(|e| e.to_string())?;
+    crate::cert_pairing::reconcile::Reconciler::after_a_pin(&inner);
 
     emit_snapshot(&app, &inner).await;
     Ok(())

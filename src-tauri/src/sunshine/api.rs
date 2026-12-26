@@ -196,6 +196,42 @@ impl SunshineApi {
         )))
     }
 
+    /// Take one paired client out of the local host's list. Takes effect at
+    /// once, with no restart.
+    pub async fn unpair_client(
+        &self,
+        credentials: &Credentials,
+        uuid: &str,
+    ) -> Result<(), ApiError> {
+        let response = self
+            .client
+            .post(self.url("/api/clients/unpair"))
+            .basic_auth(&credentials.username, Some(&credentials.password))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .json(&serde_json::json!({ "uuid": uuid }))
+            .timeout(TIMEOUT)
+            .send()
+            .await
+            .map_err(|e| ApiError::Unreachable(e.to_string()))?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(ApiError::Unauthorized);
+        }
+        let text = response.text().await.unwrap_or_default();
+        let reply: ApiReply = serde_json::from_str(&text).unwrap_or(ApiReply {
+            status: None,
+            error: None,
+        });
+        if !status.is_success() || !truthy(reply.status.as_ref()) {
+            return Err(ApiError::Failed(
+                reply
+                    .error
+                    .unwrap_or_else(|| "The host did not remove that device.".into()),
+            ));
+        }
+        Ok(())
+    }
+
     /// The pairing requests the host is holding. `None` means this host does
     /// not name them, so a PIN can be posted without one.
     async fn pending_pairings(

@@ -125,6 +125,11 @@ public enum DuskError: Error, Equatable {
     /// not a failure to report — showing it as one would put an error in
     /// front of someone whose pairing is about to work.
     case usePin(String)
+    /// The host does not recognise this device any more — it has forgotten
+    /// the pairing, or minted a new certificate. A case of its own because
+    /// what it needs is pairing, and offering "try again" to someone whose
+    /// host has forgotten them is offering a button that cannot work.
+    case notPaired(String)
     case undecodable(String)
 }
 
@@ -218,6 +223,10 @@ public actor Dusk {
             // kind is an ordinary one and is reported as it was described.
             if reply.kind == "wrongPin" {
                 throw DuskError.wrongPin
+            }
+            if reply.kind == "notPaired" {
+                throw DuskError.notPaired(
+                    reply.error ?? "That machine no longer recognises this device.")
             }
             if reply.kind == "usePin" {
                 throw DuskError.usePin(reply.error ?? "That machine would not pair without a PIN.")

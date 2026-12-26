@@ -191,6 +191,28 @@ char *dusk_account_pair_cert(const char *stored, const char *address,
                              const char *host_unique_id, const char *cert_pem,
                              const char *device_name);
 
+/*
+ * Pair with one of YOUR OWN machines by handing its Dusk a PIN:
+ * {"serverCertPem":".."}.
+ *
+ * The fallback for a host on your account that will not pair by
+ * certificate — one that cannot read its own certificate, say. This makes
+ * up a PIN, begins the ordinary pairing with it, and asks the host's Dusk to
+ * enter that PIN itself, signed, so nobody is shown anything. The PIN is
+ * never returned and never logged.
+ *
+ * ONLY for a machine on your own account. It is the signature that makes the
+ * host enter the PIN without asking a person; try it on a stranger's machine
+ * and you put a prompt in front of whoever is sitting there.
+ *
+ * A host whose Dusk does not answer comes back as an error at once rather
+ * than holding a pairing open: nobody here is being shown a PIN to type.
+ */
+char *dusk_account_pair_pin(const char *stored, const char *address,
+                            uint16_t http_port, uint16_t https_port,
+                            const char *cert_pem, const char *key_pem,
+                            const char *unique_id, const char *device_name);
+
 /* Which machine is this? {"machine":"..","name":"..","version":".."}.
  *
  * The join between the account's list, which is keyed by machine id, and

@@ -33,7 +33,7 @@ use serde::Serialize;
 use dusk_core::account::session::{self, AccountSession, Stored};
 use dusk_core::account::{github, keys};
 use dusk_core::cert_pairing::accept_reply;
-use dusk_core::peer::{self, CertOutcome, Message};
+use dusk_core::peer::{self, CertOutcome, Message, Outcome};
 
 use crate::{borrow, reply_out, runtime, Reply};
 
@@ -173,6 +173,14 @@ struct PairedOut {
     /// stream to this device. The pairing is already recorded there; a
     /// probe will report it paired once it has restarted.
     ready: bool,
+}
+
+/// What a pairing by carried PIN leaves behind. The PIN itself is not in it
+/// and never leaves the call that made it up.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairedPinOut {
+    server_cert_pem: String,
 }
 
 #[derive(Serialize)]
@@ -523,6 +531,163 @@ pub unsafe extern "C" fn dusk_account_pair_cert(
     })
 }
 
+/// A PIN this device made up, for a pairing nobody is going to be shown.
+///
+/// Four digits because that is what the handshake hashes; random because the
+/// host's Dusk is about to be handed it over the network, and a predictable
+/// one would let anyone who could reach the host finish a pairing someone
+/// else started. It is never returned, never logged and never on screen.
+fn carried_pin() -> Result<String, String> {
+    let mut bytes = [0u8; 2];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("the system would not supply randomness: {e}"))?;
+    Ok(format!("{:04}", u16::from_be_bytes(bytes) % 10_000))
+}
+
+/// Pair with one of your own machines by handing its Dusk the PIN.
+///
+/// The fallback for a host that is on your account and will not pair by
+/// certificate — one that cannot read its own certificate, say. The desktop
+/// has done this from the start (`commands::pair_device`): make up a PIN,
+/// begin the ordinary pairing with it, and ask the host's Dusk to enter that
+/// PIN itself, signed, so nobody is shown anything.
+///
+/// **Only for a machine on your own account.** It is the signature that
+/// makes the host enter the PIN without asking a person, and a machine that
+/// is not yours will not take it — but a caller must not try it anyway: a
+/// stranger's Dusk would put a prompt in front of whoever is sitting there.
+///
+/// The ordering is the desktop's and it matters. The client's half starts
+/// first, because Sunshine refuses a PIN nobody is waiting on; the host is
+/// asked second. Both run together and the first useful answer wins.
+///
+/// A host whose Dusk does not answer is not waited out: unlike the desktop,
+/// nobody here is being shown a PIN to type, so there is nothing to wait for
+/// and the call returns rather than holding a pairing open for two minutes.
+///
+/// # Safety
+/// Every pointer must be null or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn dusk_account_pair_pin(
+    stored: *const c_char,
+    address: *const c_char,
+    http_port: u16,
+    https_port: u16,
+    cert_pem: *const c_char,
+    key_pem: *const c_char,
+    unique_id: *const c_char,
+    device_name: *const c_char,
+) -> *mut c_char {
+    let (Some(address), Some(cert), Some(key), Some(unique_id), Some(device_name)) = (
+        borrow(address),
+        borrow(cert_pem),
+        borrow(key_pem),
+        borrow(unique_id),
+        borrow(device_name),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    let held = borrow(stored).map(str::to_string);
+    let (address, cert, key) = (address.to_string(), cert.to_string(), key.to_string());
+    let (unique_id, device_name) = (unique_id.to_string(), device_name.to_string());
+
+    runtime().block_on(async move {
+        use dusk_core::pairing::{self, crypto::HashAlgo, ClientInfo, HostAddress, PairError};
+
+        let pin = match carried_pin() {
+            Ok(pin) => pin,
+            Err(err) => return reply_out(Reply::<PairedPinOut>::err(err)),
+        };
+        // Signed first, before anything is sent or even built: with no
+        // signature the host's Dusk would ask whoever is sitting at it to
+        // allow a pairing nobody there began, which is worse than falling
+        // back to a PIN on screen.
+        let (session, _written) = session(held.as_deref());
+        let Some(proof) = session.proof(&pin).await else {
+            return reply_out(Reply::<PairedPinOut>::err(
+                "This device is not signed in, so it cannot hand a machine its PIN.",
+            ));
+        };
+
+        let Some(identity) =
+            dusk_core::ClientIdentity::from_parts(cert.into_bytes(), key.into_bytes())
+        else {
+            return reply_out(Reply::<PairedPinOut>::err(
+                "that certificate and key are not a usable identity",
+            ));
+        };
+        let http = match http() {
+            Ok(http) => http,
+            Err(err) => return reply_out(Reply::<PairedPinOut>::err(err)),
+        };
+
+        // Which hash this host wants, rather than assuming: an older one
+        // would fail at the first comparison with nothing useful to say.
+        let algo = match dusk_core::serverinfo::query_http(&http, &address, http_port).await {
+            Ok(info) => {
+                HashAlgo::for_app_version(info.fields.get("appversion").map(String::as_str))
+            }
+            Err(err) => return reply_out(Reply::<PairedPinOut>::err(err.to_string())),
+        };
+
+        let pairing = pairing::pair(
+            &http,
+            HostAddress {
+                address: &address,
+                http_port,
+                https_port,
+            },
+            &identity,
+            ClientInfo {
+                unique_id: &unique_id,
+                device_name: &device_name,
+            },
+            &pin,
+            algo,
+        );
+        tokio::pin!(pairing);
+        let asking = peer::ask(peer::host_part(&address), &pin, Some(proof), || {});
+        tokio::pin!(asking);
+
+        let mut asked = false;
+        loop {
+            tokio::select! {
+                done = &mut pairing => {
+                    return match done {
+                        Ok(paired) => reply_out(Reply::ok(PairedPinOut {
+                            server_cert_pem: paired.server_cert_pem,
+                        })),
+                        // Not a wrong PIN anyone typed: this device made it
+                        // up and handed it over. A host that says so has
+                        // taken a different one, from somewhere else.
+                        Err(PairError::WrongPin) => reply_out(Reply::<PairedPinOut>::err(
+                            "That machine was in the middle of another pairing.",
+                        )),
+                        Err(err) => reply_out(Reply::<PairedPinOut>::err(err.to_string())),
+                    };
+                }
+                outcome = &mut asking, if !asked => {
+                    asked = true;
+                    match outcome {
+                        // Nobody there to enter it, and nobody here to be
+                        // shown it. Returning drops the pairing rather than
+                        // leaving the host waiting on a PIN that is never
+                        // coming.
+                        Outcome::NoPeer => return reply_out(Reply::<PairedPinOut>::err(
+                            "That machine is not running Dusk, so it needs a PIN typed on it.",
+                        )),
+                        // It is in Sunshine; the handshake finishes itself.
+                        Outcome::Accepted => {}
+                        Outcome::Declined(reason) =>
+                            return reply_out(Reply::<PairedPinOut>::err(reason)),
+                    }
+                }
+            }
+        }
+    })
+}
+
 /// Which machine is this?
 ///
 /// Asked so a grid can be the machines on your account rather than whatever
@@ -704,6 +869,83 @@ mod tests {
         });
         assert_eq!(v["ok"], false);
         assert_eq!(v["kind"], "usePin", "{v}");
+    }
+
+    #[test]
+    fn a_carried_pin_is_four_digits_and_not_always_the_same() {
+        // Four because that is what the handshake hashes; random because the
+        // host's Dusk is handed it over the network.
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..50 {
+            let pin = carried_pin().expect("the system has randomness");
+            assert_eq!(pin.len(), 4, "{pin}");
+            assert!(pin.chars().all(|c| c.is_ascii_digit()), "{pin}");
+            seen.insert(pin);
+        }
+        assert!(seen.len() > 1, "a constant PIN would be guessable");
+    }
+
+    #[test]
+    fn handing_a_pin_to_a_machine_needs_a_sign_in_first() {
+        // Signed out there is no proof to send, so the host's Dusk would put
+        // a prompt in front of whoever is sitting at it — for a pairing
+        // nobody there started. Refused before anything is sent.
+        let addr = CString::new("127.0.0.2").unwrap();
+        let s = CString::new("x").unwrap();
+        let v = taken(unsafe {
+            dusk_account_pair_pin(
+                std::ptr::null(),
+                addr.as_ptr(),
+                47989,
+                47984,
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+            )
+        });
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("signed in"), "{v}");
+    }
+
+    #[test]
+    fn handing_a_pin_refuses_arguments_it_cannot_use() {
+        let s = CString::new("x").unwrap();
+        assert!(unsafe {
+            dusk_account_pair_pin(
+                std::ptr::null(),
+                std::ptr::null(),
+                47989,
+                47984,
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+            )
+        }
+        .is_null());
+    }
+
+    #[test]
+    fn no_reply_from_a_carried_pin_pairing_carries_the_pin() {
+        // The one secret this call invents. It is handed to the host over
+        // the network and must not come back out, into a log or a screen.
+        let addr = CString::new("127.0.0.2").unwrap();
+        let s = CString::new("x").unwrap();
+        let v = taken(unsafe {
+            dusk_account_pair_pin(
+                std::ptr::null(),
+                addr.as_ptr(),
+                47989,
+                47984,
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+                s.as_ptr(),
+            )
+        });
+        let text = v.to_string();
+        assert!(!text.contains("pin\":\""), "{text}");
     }
 
     #[test]

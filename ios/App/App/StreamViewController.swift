@@ -154,6 +154,7 @@ final class StreamViewController: UIViewController {
 
         video.input = input
         controls.delegate = self
+        controls.fillsScreen = video.fillsScreen
         controls.onKeyboard = { [weak self] in self?.toggleKeyboard() }
         keyboardField.onText = { [weak self] character in
             guard let self else { return }
@@ -250,9 +251,14 @@ final class StreamViewController: UIViewController {
                 // still streams. 1080p is a size every host can encode.
                 let screen = try? await dusk.hostScreen(machine.address, fitting: wantedSize)
                 guard mine == attempt else { return }
+                // 1080p is a size every host can encode — and one an AMD
+                // card on Linux pads, which is why the codec offer is
+                // decided from the answer rather than fixed.
+                let answered = screen.map { ($0.width, $0.height) } ?? (1920, 1080)
                 let settings = StreamSettings.forStream(
-                    size: screen.map { ($0.width, $0.height) } ?? (1920, 1080),
-                    network: .seen(rttMs: machine.rttMs, throughTunnel: false))
+                    size: answered,
+                    network: .seen(rttMs: machine.rttMs, throughTunnel: false),
+                    videoFormats: StreamSettings.formats(forAnswered: answered, hostOS: screen?.os))
                 self.settings = settings
 
                 let target = StreamTarget(
@@ -298,16 +304,32 @@ final class StreamViewController: UIViewController {
     /// stream a picture a quarter of the size of the screen it is going to.
     /// Falls back to the panel if the view has no size yet, which is a
     /// window that has not been laid out and not something to refuse over.
+    ///
+    /// The *picture's* area rather than the view's, so what comes back is
+    /// the shape of the space the picture may actually use. A host asked for
+    /// the view's shape and then fitted inside the display's rounded corners
+    /// would have bars at two edges on top of the corners, which is the
+    /// thing this whole screen exists to avoid.
+    ///
+    /// And aligned, so an encoder that pads does not: see
+    /// ``EncoderSize/aligned(width:height:)``. The host may still answer
+    /// something else and the codec offer handles that; asking for a size
+    /// nobody has to pad is the half that costs nothing.
     private var wantedSize: (width: UInt32, height: UInt32) {
         let scale = view.window?.screen.scale ?? UIScreen.main.scale
-        let width = UInt32(max(0, view.bounds.width * scale))
-        let height = UInt32(max(0, view.bounds.height * scale))
-        guard width > 0, height > 0 else { return StreamSettings.devicePanel }
-        // A phone always ends up landscape here, even if it is still turning.
-        if traitCollection.userInterfaceIdiom == .phone {
-            return (max(width, height), min(width, height))
+        let area = video.contentRect
+        let width = UInt32(max(0, area.width * scale))
+        let height = UInt32(max(0, area.height * scale))
+        var wanted = StreamSettings.devicePanel
+        if width > 0, height > 0 {
+            // A phone always ends up landscape here, even if it is still
+            // turning.
+            wanted =
+                traitCollection.userInterfaceIdiom == .phone
+                ? (max(width, height), min(width, height))
+                : (width, height)
         }
-        return (width, height)
+        return EncoderSize.aligned(width: wanted.width, height: wanted.height)
     }
 
     /// Hand the session to the streaming client.
@@ -600,13 +622,61 @@ final class StreamViewController: UIViewController {
         }
 
         private func drawTestPattern() {
-            let size = view.bounds.size
+            // Pretend the host answered exactly what it was asked for, which
+            // is what a host with a virtual display does. The picture is
+            // then the shape of the area it is fitted into, so Fit and Fill
+            // are the only things that move it — which is the question these
+            // screenshots are for.
+            let host = wantedSize
+            video.hostSize = host
+            let size = video.picture.size
             let pattern = UIImageView(
                 image: StreamPreview.testPattern(
-                    size: size, label: "\(Int(size.width))x\(Int(size.height)) \u{00B7} test pattern"))
-            pattern.frame = view.bounds
-            pattern.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            videoForPreview.addSubview(pattern)
+                    size: size, label: "\(host.width)x\(host.height) \u{00B7} test pattern"))
+            video.previewPicture = pattern
+            // What the picture turns a finger into, over the top of it.
+            showInputRecorder()
+        }
+
+        /// A running list of the ``PointerInput`` this view produced.
+        ///
+        /// The only way to see that a finger reaches the input path without a
+        /// host on the other end: the question "does ordinary touch input
+        /// get through hit-testing, the gesture recognizers and a full-screen
+        /// presentation" has an answer a screenshot can carry.
+        private func showInputRecorder() {
+            let panel = DuskPanel()
+            let label = UILabel()
+            label.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+            label.textColor = DuskInk.text
+            label.numberOfLines = 0
+            label.text = "touch the picture"
+            label.accessibilityIdentifier = "stream-input-recorder"
+            label.translatesAutoresizingMaskIntoConstraints = false
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            panel.isUserInteractionEnabled = false
+            view.addSubview(panel)
+            panel.addSubview(label)
+            NSLayoutConstraint.activate([
+                panel.trailingAnchor.constraint(
+                    equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
+                panel.bottomAnchor.constraint(
+                    equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -14),
+                panel.widthAnchor.constraint(equalToConstant: 230),
+                label.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 10),
+                label.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -10),
+                label.topAnchor.constraint(equalTo: panel.topAnchor, constant: 8),
+                label.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -8),
+            ])
+
+            var seen: [String] = []
+            video.recorder = { event in
+                seen.append(StreamPreview.describe(event))
+                // The last few, newest last, so a screenshot reads in the
+                // order the finger did them.
+                seen = Array(seen.suffix(8))
+                DispatchQueue.main.async { label.text = seen.joined(separator: "\n") }
+            }
         }
 
         private func openPreviewControls() {
@@ -677,6 +747,17 @@ extension StreamViewController: StreamControlsDelegate {
     func controlsDidTapDisconnect(_ controls: StreamControls) {
         progress.ended(.disconnected)
         leave()
+    }
+
+    /// Fill the view, or fit inside the display's rounded corners.
+    ///
+    /// The picture changes at once, with its aspect ratio kept — the host is
+    /// *not* asked for a new size. Asking means relaunching the session, so
+    /// a few pixels of bar until the next connection is the better trade:
+    /// the picture somebody wanted to see is still on the screen.
+    func controlsDidToggleFillScreen(_ controls: StreamControls) {
+        video.fillsScreen.toggle()
+        controls.fillsScreen = video.fillsScreen
     }
 
     func controls(

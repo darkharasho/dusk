@@ -47,8 +47,11 @@
     // SPS which causes our computed video-relative touch location to be wrong in
     // StreamView if the aspect ratio of the host desktop doesn't match the aspect
     // ratio of the stream.
+    // DUSK: the picture is aspect-fitted into the part of the view that is
+    // clear of the display's rounded corners, so its centre is the view's
+    // only by coincidence. Upstream always had the two the same size.
     CGSize videoSize = [_view duskVideoAreaSize];
-    displayLayer.position = CGPointMake(CGRectGetMidX(_view.bounds), CGRectGetMidY(_view.bounds));
+    displayLayer.position = [_view duskVideoAreaCentre];
     displayLayer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
     displayLayer.videoGravity = AVLayerVideoGravityResize;
 

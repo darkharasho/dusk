@@ -10,6 +10,7 @@ import UIKit
 /// someone wants to look at. So: one handle, and everything else behind it.
 protocol StreamControlsDelegate: AnyObject {
     func controlsDidTapDisconnect(_ controls: StreamControls)
+    func controlsDidToggleFillScreen(_ controls: StreamControls)
     func controls(_ controls: StreamControls, didTap key: StreamInput.Key,
                   modifiers: StreamInput.Modifiers)
 }
@@ -25,10 +26,18 @@ final class StreamControls: UIView {
         didSet { metaButton?.setTitle(metaKeyName, for: .normal) }
     }
 
+    /// Whether the picture is filling the view. Set by the view controller,
+    /// which owns the answer; the button says what tapping it would do
+    /// rather than what is true now.
+    var fillsScreen: Bool = false {
+        didSet { paintFill() }
+    }
+
     private let handle = DuskButton("Dusk", kind: .primary, size: 15)
     private let tray = DuskPanel()
     private var trayVisible = false
     private var metaButton: DuskButton?
+    private var fillButton: DuskButton?
     /// Which modifiers are held. Sticky: there is one hand free, so Ctrl is
     /// tapped and stays down until the next key goes with it.
     private var held: StreamInput.Modifiers = []
@@ -122,7 +131,16 @@ final class StreamControls: UIView {
         let typing = DuskButton("Keyboard")
         typing.addTarget(self, action: #selector(tappedKeyboard), for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [modifiers, keys, row([typing, disconnect])])
+        // Whether the picture clears the display's rounded corners. Here
+        // rather than in Settings because it is a thing somebody decides
+        // while looking at the picture it changes.
+        let fill = DuskButton("Fill screen")
+        fill.addTarget(self, action: #selector(tappedFill), for: .touchUpInside)
+        fillButton = fill
+        paintFill()
+
+        let stack = UIStackView(
+            arrangedSubviews: [modifiers, keys, row([fill, typing, disconnect])])
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -194,6 +212,17 @@ final class StreamControls: UIView {
             button.backgroundColor = down ? DuskInk.accent : DuskInk.surfaceRaised
             button.setTitleColor(down ? DuskInk.line : DuskInk.text, for: .normal)
         }
+    }
+
+    /// The button names what it would do, not what is on: "Fill screen"
+    /// while the picture is fitted inside the corners, and "Fit screen"
+    /// while it is not.
+    private func paintFill() {
+        fillButton?.setTitle(fillsScreen ? "Fit screen" : "Fill screen", for: .normal)
+    }
+
+    @objc private func tappedFill() {
+        delegate?.controlsDidToggleFillScreen(self)
     }
 
     @objc private func tappedDisconnect() {

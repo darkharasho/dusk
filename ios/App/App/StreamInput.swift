@@ -43,8 +43,15 @@ final class StreamInput {
             switch event {
             case .move(let dx, let dy):
                 LiSendMouseMoveEvent(dx, dy)
+            case .moveTo(let x, let y, let referenceWidth, let referenceHeight):
+                // The reference is the picture's own size and the library
+                // scales from it onto the host's real pixels, so nothing
+                // here has to know what the host is streaming at.
+                LiSendMousePositionEvent(x, y, referenceWidth, referenceHeight)
             case .scroll(let amount):
                 LiSendHighResScrollEvent(amount)
+            case .scrollHorizontally(let amount):
+                LiSendHighResHScrollEvent(amount)
             case .press(let button):
                 LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), Self.code(button))
             case .release(let button):

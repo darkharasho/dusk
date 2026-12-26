@@ -50,6 +50,19 @@ import UIKit
             presenter.present(controller, animated: false)
         }
 
+        /// One pointer event, short enough to read eight of at once.
+        static func describe(_ event: PointerInput) -> String {
+            switch event {
+            case .move(let dx, let dy): "move \(dx),\(dy)"
+            case .moveTo(let x, let y, let w, let h): "moveTo \(x),\(y) of \(w)x\(h)"
+            case .scroll(let amount): "scroll \(amount)"
+            case .scrollHorizontally(let amount): "scrollH \(amount)"
+            case .press(let button): "press \(button)"
+            case .release(let button): "release \(button)"
+            case .click(let button): "click \(button)"
+            }
+        }
+
         /// A test pattern the shape of the view.
         ///
         /// Colour bars with a grid over them and the size written on it. The

@@ -20,30 +20,6 @@ function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function Masthead({ children }: { children?: React.ReactNode }) {
-  return (
-    <header className="axi-mast">
-      <div className="axi-mast__in">
-        <span className="axi-brand">
-          <svg className="dusk-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-            <mask id="dusk-crescent">
-              <circle cx="30" cy="32" r="23" fill="#fff" />
-              <circle cx="40" cy="32" r="20" fill="#000" />
-            </mask>
-            <circle cx="30" cy="32" r="23" fill="#DCE3EE" mask="url(#dusk-crescent)" />
-            <circle cx="40" cy="32" r="10.5" fill="var(--axi-accent)" />
-          </svg>
-          <span className="axi-brand__name">
-            Dusk
-            <small>All your machines</small>
-          </span>
-        </span>
-        {children}
-      </div>
-    </header>
-  );
-}
-
 /**
  * The grid, and the few settings this device has.
  *
@@ -165,9 +141,30 @@ export function App() {
   const grouped = mine.length > 0;
   const listed = grouped ? mine : machines;
 
+  // The brand and the tabs are a native strip above this page, so that a
+  // pull moves the list and leaves them alone (`MastheadView.swift`). The
+  // page still owns which tab is *shown*; the strip is told, and tells.
+  useEffect(() => {
+    void Dusk.setTab({ tab }).catch(() => {});
+  }, [tab]);
+
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void Dusk.addListener("duskTab", ({ tab }) => setTab(tab as Tab)).then((handle) => {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      if (cancelled) void handle.remove();
+      else stop = () => void handle.remove();
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
+
   // The shell owns the pull, and only the page knows when it makes sense:
   // Settings is not a list of anything to refresh, and a pull under an open
-  // sheet drags the page about behind it.
+  // sheet drags the list about behind it.
   useEffect(() => {
     const pullable = tab === "machines" && !adding && !pairing;
     void Dusk.setPullToRefresh({ enabled: pullable }).catch(() => {});
@@ -180,25 +177,6 @@ export function App() {
 
   return (
     <>
-      <Masthead>
-        <nav className="axi-tabs dusk-tabs" aria-label="Sections">
-          <button
-            type="button"
-            aria-current={tab === "machines" ? "page" : undefined}
-            onClick={() => setTab("machines")}
-          >
-            Machines
-          </button>
-          <button
-            type="button"
-            aria-current={tab === "settings" ? "page" : undefined}
-            onClick={() => setTab("settings")}
-          >
-            Settings
-          </button>
-        </nav>
-      </Masthead>
-
       {tab === "settings" ? (
         <main className="axi-page dusk-page">
           <Settings

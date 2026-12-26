@@ -19,21 +19,16 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* `viewport-fit=cover` with Capacitor's `contentInset: never` means the page
-   owns the unsafe areas. The masthead is what reaches the top of the screen,
-   so it carries that inset; without it the brand sits under the clock. */
-.axi-mast {
-  padding-top: env(safe-area-inset-top);
-}
-
-.axi-mast__in,
+/* The masthead is not in the page: it is a native strip above the web view,
+   so that a pull moves the list and nothing else (`MastheadView.swift`).
+   What is left here owns only the unsafe areas at the sides and the
+   bottom — the top one belongs to the strip. */
 .dusk-page {
   padding-left: calc(env(safe-area-inset-left) + 18px);
   padding-right: calc(env(safe-area-inset-right) + 18px);
-}
-
-.dusk-page {
   padding-top: 22px;
+  /* The strip above is a native view and the scroll view is inset by its
+     height, so the page starts under it and scrolls out from behind it. */
   padding-bottom: calc(env(safe-area-inset-bottom) + 40px);
 }
 
@@ -161,20 +156,6 @@ body {
 
 .axi-modal {
   width: min(420px, calc(100vw - 36px));
-}
-
-/* The masthead's tabs, which on a phone sit under the brand rather than
-   beside it: beside it they would each be about forty points wide, and a
-   tab too small to hit is worse than a tab on its own line. */
-.dusk-tabs {
-  width: 100%;
-  margin-top: 12px;
-}
-
-.dusk-tabs button {
-  flex: 1 1 0;
-  min-height: 44px;
-  justify-content: center;
 }
 
 /* Settings: the desktop's rail and body (`.dusk-settings-page`), but the

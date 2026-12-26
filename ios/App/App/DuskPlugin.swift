@@ -33,6 +33,7 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pairQuietly", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "refresh", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPullToRefresh", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTab", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "accountState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelSignIn", returnType: CAPPluginReturnPromise),
@@ -229,6 +230,24 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             await refreshFromPull()
             call.resolve()
         }
+    }
+
+    /// The page has moved to a tab of its own accord — at launch, or by
+    /// opening Settings from the sign-in prompt. The masthead has to agree.
+    @objc func setTab(_ call: CAPPluginCall) {
+        let tab = call.getString("tab") ?? "machines"
+        Task { @MainActor in
+            let controller = bridge?.viewController as? MainViewController
+            controller?.masthead?.select(tab)
+            controller?.pullToRefresh?.enabled = tab != "settings"
+            call.resolve()
+        }
+    }
+
+    /// The masthead was pressed. The page is told; it owns what is drawn.
+    @MainActor
+    func tabPicked(_ tab: String) {
+        notifyListeners("duskTab", data: ["tab": tab])
     }
 
     /// Whether the grid can be pulled down at all.

@@ -1,4 +1,4 @@
-import { registerPlugin } from "@capacitor/core";
+import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
 /**
  * The phone's way into `dusk-core`.
@@ -149,6 +149,18 @@ export interface DuskPlugin {
    * while a sheet is open, where a pull would drag the page behind it.
    */
   setPullToRefresh(options: { enabled: boolean }): Promise<void>;
+
+  /** Tell the native masthead which tab the page is showing. It is a strip
+   *  above the web view rather than part of the page, so that a pull moves
+   *  the list and leaves the brand and the tabs where they are. */
+  setTab(options: { tab: string }): Promise<void>;
+
+  /** The strip was pressed. The page owns what is drawn, so it is told
+   *  rather than asked. */
+  addListener(
+    event: "duskTab",
+    listener: (data: { tab: string }) => void,
+  ): Promise<PluginListenerHandle>;
 
   /**
    * Everything the Account screen shows.

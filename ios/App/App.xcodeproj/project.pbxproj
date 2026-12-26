@@ -21,16 +21,29 @@
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		5AE873A16C0A30AD9D8A9195 /* DuskFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6D267EC489F00036E28B002E /* DuskFFI.xcframework */; };
 		7340B93510160D8E9131A99B /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD317D0EC3C76D7DE556653 /* MainViewController.swift */; };
+		766F76C64F9B8857F3538AE6 /* MastheadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EB694C4FF746DFBEA8AB5B0 /* MastheadView.swift */; };
 		828CF68640BBE269A77748EE /* Dusk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A6355C16F0B4875481A8A9 /* Dusk.swift */; };
 		83F223838FCB7DA3BAC621C0 /* HostScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1386FA5600EDF1E4439D6D /* HostScreen.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		AE980F64551E66BECEF57BE6 /* DuskPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */; };
 		AF391FE58D2D4D62F254591B /* PullToRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 272B5ED7D8C48B575A16C90A /* PullToRefresh.swift */; };
+		B010088F3EF99EE8EF8E53F8 /* PullToRefreshUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 983AD4B7659F7A58A4923305 /* PullToRefreshUITests.swift */; };
 		BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978BD91F0235601CA76A9265 /* AccountStore.swift */; };
 		C59E7F7ABC1B59BB7D13852D /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34613EEEE2C593393966D8E0 /* Pairing.swift */; };
 		C7855446B7B5CDED606094D2 /* HostBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2548E306CE5BE33F26C65E23 /* HostBrowser.swift */; };
+		F7535E4B8BD224DA3E9B7AC6 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 77273DE5AC97DF82BCF2F30F /* Foundation.framework */; };
 		FAC19CF8AC7443C675F037C2 /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9FBA92B2C2F30973D3FE28 /* Account.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EAC62AB7757E38C7B62638FA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = App;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DuskPlugin.swift; sourceTree = "<group>"; };
@@ -40,6 +53,8 @@
 		34613EEEE2C593393966D8E0 /* Pairing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Pairing.swift; path = ../DuskKit/Sources/DuskKit/Pairing.swift; sourceTree = "<group>"; };
 		36992E8F8FFA004616044977 /* HostRegistry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostRegistry.swift; path = ../DuskKit/Sources/DuskKit/HostRegistry.swift; sourceTree = "<group>"; };
 		3DD317D0EC3C76D7DE556653 /* MainViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
+		421B905CD6BD4DD7832BF860 /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4EB694C4FF746DFBEA8AB5B0 /* MastheadView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MastheadView.swift; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -49,11 +64,13 @@
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		6D267EC489F00036E28B002E /* DuskFFI.xcframework */ = {isa = PBXFileReference; explicitFileType = wrapper.xcframework; includeInIndex = 1; name = DuskFFI.xcframework; path = "../../src-tauri/ffi/build/DuskFFI.xcframework"; sourceTree = "<group>"; };
+		77273DE5AC97DF82BCF2F30F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		7C070B7D36B0CE4B92C18681 /* IdentityStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IdentityStore.swift; path = ../DuskKit/Sources/DuskKit/IdentityStore.swift; sourceTree = "<group>"; };
 		93A6355C16F0B4875481A8A9 /* Dusk.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Dusk.swift; path = ../DuskKit/Sources/DuskKit/Dusk.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		978BD91F0235601CA76A9265 /* AccountStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AccountStore.swift; path = ../DuskKit/Sources/DuskKit/AccountStore.swift; sourceTree = "<group>"; };
+		983AD4B7659F7A58A4923305 /* PullToRefreshUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PullToRefreshUITests.swift; path = AppUITests/PullToRefreshUITests.swift; sourceTree = "<group>"; };
 		CF1386FA5600EDF1E4439D6D /* HostScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostScreen.swift; path = ../DuskKit/Sources/DuskKit/HostScreen.swift; sourceTree = "<group>"; };
 		D9BA91C16912C26BE48E035C /* PairedHosts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairedHosts.swift; path = ../DuskKit/Sources/DuskKit/PairedHosts.swift; sourceTree = "<group>"; };
 		EB9BE14861D3832253DAF6C3 /* AccountService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AccountService.swift; path = ../DuskKit/Sources/DuskKit/AccountService.swift; sourceTree = "<group>"; };
@@ -70,9 +87,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		90F543AEE2012515AF7B309C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F7535E4B8BD224DA3E9B7AC6 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		14538DE0B8B161B40B395209 /* AppUITests */ = {
+			isa = PBXGroup;
+			children = (
+				983AD4B7659F7A58A4923305 /* PullToRefreshUITests.swift */,
+			);
+			name = AppUITests;
+			sourceTree = SOURCE_ROOT;
+		};
 		504EC2FB1FED79650016851F = {
 			isa = PBXGroup;
 			children = (
@@ -81,6 +114,7 @@
 				504EC3051FED79650016851F /* Products */,
 				A4923D5341B30918594752FB /* DuskKit */,
 				F121E1E6E6890C39360A7731 /* Frameworks */,
+				14538DE0B8B161B40B395209 /* AppUITests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -88,6 +122,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				421B905CD6BD4DD7832BF860 /* AppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -107,6 +142,7 @@
 				1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */,
 				3DD317D0EC3C76D7DE556653 /* MainViewController.swift */,
 				272B5ED7D8C48B575A16C90A /* PullToRefresh.swift */,
+				4EB694C4FF746DFBEA8AB5B0 /* MastheadView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -128,10 +164,19 @@
 			name = DuskKit;
 			sourceTree = SOURCE_ROOT;
 		};
+		E87EDE5C6DCAD56CA648A115 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				77273DE5AC97DF82BCF2F30F /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
 		F121E1E6E6890C39360A7731 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
 				6D267EC489F00036E28B002E /* DuskFFI.xcframework */,
+				E87EDE5C6DCAD56CA648A115 /* iOS */,
 			);
 			name = Frameworks;
 			sourceTree = SOURCE_ROOT;
@@ -139,6 +184,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		11AD3008E76B072C3ED83941 /* AppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C6E91982D89BDF055FA1C5C3 /* Build configuration list for PBXNativeTarget "AppUITests" */;
+			buildPhases = (
+				0306BE7E2DECF2024DF1961C /* Sources */,
+				90F543AEE2012515AF7B309C /* Frameworks */,
+				4E31AFD62236F071FDA0DAAF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				191D163E8EAD94FB5C7F65BA /* PBXTargetDependency */,
+			);
+			name = AppUITests;
+			productName = AppUITests;
+			productReference = 421B905CD6BD4DD7832BF860 /* AppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		504EC3031FED79650016851F /* App */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
@@ -192,11 +255,19 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				11AD3008E76B072C3ED83941 /* AppUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		4E31AFD62236F071FDA0DAAF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3021FED79650016851F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -213,6 +284,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		0306BE7E2DECF2024DF1961C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B010088F3EF99EE8EF8E53F8 /* PullToRefreshUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -232,10 +311,20 @@
 				1BC49F5D606C043AD95C0AB9 /* AccountService.swift in Sources */,
 				BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */,
 				AF391FE58D2D4D62F254591B /* PullToRefresh.swift in Sources */,
+				766F76C64F9B8857F3538AE6 /* MastheadView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		191D163E8EAD94FB5C7F65BA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = App;
+			target = 504EC3031FED79650016851F /* App */;
+			targetProxy = EAC62AB7757E38C7B62638FA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -257,6 +346,22 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		40ADCC6D063DA2F1ACE62483 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.darkharasho.dusk.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = App;
+			};
+			name = Debug;
+		};
 		504EC3141FED79650016851F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
@@ -412,6 +517,23 @@
 			};
 			name = Release;
 		};
+		F376BD223C52352A12C4556A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.darkharasho.dusk.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = App;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -429,6 +551,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C6E91982D89BDF055FA1C5C3 /* Build configuration list for PBXNativeTarget "AppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F376BD223C52352A12C4556A /* Release */,
+				40ADCC6D063DA2F1ACE62483 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

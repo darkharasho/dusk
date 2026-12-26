@@ -15,6 +15,13 @@ class MainViewController: CAPBridgeViewController {
     /// which is what knows how to refresh anything.
     private(set) var pullToRefresh: PullToRefresh?
 
+    /// The brand and the tabs, which are not in the page.
+    ///
+    /// They sit above the web view so that the thing being pulled holds
+    /// only the list — see ``MastheadView`` for the two ways of keeping
+    /// them in the page that were built, measured and thrown away.
+    private(set) var masthead: MastheadView?
+
     override func capacitorDidLoad() {
         let plugin = DuskPlugin()
         bridge?.registerPluginInstance(plugin)
@@ -25,12 +32,57 @@ class MainViewController: CAPBridgeViewController {
         }
     }
 
-    /// The safe area is not known when the control is made, and it changes
-    /// when the device is turned.
+    /// Put the masthead over the top of the web view.
+    ///
+    /// *Over*, not above: Capacitor makes the web view the controller's own
+    /// view, so there is no room beside it — resizing it resizes the thing
+    /// the strip is inside, and the layout walks down the screen a hundred
+    /// points per pass. Measured doing exactly that.
+    ///
+    /// So the strip is a subview of the web view and the scroll view is
+    /// inset by its height. It is a sibling of the scrolling content rather
+    /// than part of it, which is the whole point: the list scrolls under it
+    /// and a pull moves the list while the strip stays still.
+    ///
+    /// The refresh control then has to be moved down out from behind it —
+    /// see ``PullToRefresh/spinnerBelow(_:)``.
+    private func installMasthead() {
+        guard let webView else { return }
+        if masthead == nil {
+            let strip = MastheadView()
+            strip.onTab = { [weak self] tab in self?.tabPicked(tab) }
+            webView.addSubview(strip)
+            masthead = strip
+        }
+        guard let masthead else { return }
+        webView.bringSubviewToFront(masthead)
+
+        let height = MastheadView.height(forTopInset: view.safeAreaInsets.top)
+        masthead.frame = CGRect(x: 0, y: 0, width: webView.bounds.width, height: height)
+        pullToRefresh?.spinnerBelow(height)
+
+        let scrollView = webView.scrollView
+        guard scrollView.contentInset.top != height else { return }
+        let wasAtTop = scrollView.contentOffset.y <= -scrollView.contentInset.top + 1
+        scrollView.contentInset.top = height
+        scrollView.verticalScrollIndicatorInsets.top = height
+        // A fresh inset leaves the content where it was, which reads as a
+        // list that has scrolled itself.
+        if wasAtTop { scrollView.contentOffset.y = -height }
+    }
+
+    /// Tell the page which tab the person pressed, and turn the pull off
+    /// where there is nothing to refresh.
+    private func tabPicked(_ tab: String) {
+        pullToRefresh?.enabled = tab != "settings"
+        (bridge?.plugin(withName: "Dusk") as? DuskPlugin)?.tabPicked(tab)
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        pullToRefresh?.layOut(safeAreaTop: view.safeAreaInsets.top)
+        installMasthead()
     }
+
 
     /// Pin the web view at scale 1. This is an app shell, not a document: a
     /// stray pinch otherwise leaves the grid scaled and panned with no way
@@ -39,6 +91,7 @@ class MainViewController: CAPBridgeViewController {
     /// honour it.
     override func viewDidLoad() {
         super.viewDidLoad()
+        installMasthead()
         guard let scrollView = webView?.scrollView else { return }
         scrollView.pinchGestureRecognizer?.isEnabled = false
         scrollView.bouncesZoom = false

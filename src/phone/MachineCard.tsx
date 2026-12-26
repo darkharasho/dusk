@@ -68,7 +68,14 @@ export function MachineCard({
         <button
           type="button"
           className={`axi-btn${machine.pairedBefore ? " axi-btn--ghost" : " axi-btn--primary"}`}
-          onClick={onPair}
+          onClick={(event) => {
+            // Not up to the card. A host answering over plain HTTP reports
+            // pairing as unknown, so a machine this device has paired with
+            // before can offer Pair *and* be openable — and a tap that did
+            // both would open a stream behind a pairing sheet.
+            event.stopPropagation();
+            onPair();
+          }}
         >
           {machine.pairedBefore ? "Pair again" : "Pair"}
         </button>

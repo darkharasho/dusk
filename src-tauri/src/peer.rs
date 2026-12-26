@@ -1213,7 +1213,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        let outcome = ask_at("127.0.0.1", port, "1234", None, || {
+        let outcome = ask_at("127.0.0.1", port, "1234", "Workshop PC", None, || {
             panic!("nobody to wait on")
         })
         .await;
@@ -1229,7 +1229,7 @@ mod tests {
             let (mut stream, _) = listener.accept().await.unwrap();
             let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
         });
-        let outcome = ask_at("127.0.0.1", port, "1234", None, || {}).await;
+        let outcome = ask_at("127.0.0.1", port, "1234", "Workshop PC", None, || {}).await;
         assert_eq!(outcome, Outcome::NoPeer);
     }
 
@@ -1252,9 +1252,49 @@ mod tests {
         });
 
         let mut waited = false;
-        let outcome = ask_at("127.0.0.1", port, "1234", None, || waited = true).await;
+        let outcome = ask_at("127.0.0.1", port, "1234", "Workshop PC", None, || {
+            waited = true
+        })
+        .await;
         assert_eq!(outcome, Outcome::Accepted);
         assert!(waited);
+    }
+
+    /// The name on the wire is the one the caller gave, not this machine's.
+    ///
+    /// The host files the pairing under it and shows it to whoever it asks.
+    /// Every iPhone calls itself `localhost`, so with the name taken from
+    /// `host_name()` a real Windows host filed the phone as "localhost" —
+    /// which is both useless to read and the same for every phone.
+    #[tokio::test]
+    async fn the_name_on_the_wire_is_the_one_the_caller_gave() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut lines = BufReader::new(read).lines();
+            let line = lines.next_line().await.unwrap().unwrap();
+            send(&mut write, &Message::Accepted).await.unwrap();
+            serde_json::from_str::<Message>(&line).unwrap()
+        });
+
+        let outcome = ask_at("127.0.0.1", port, "1234", "Pocket", None, || {}).await;
+        assert_eq!(outcome, Outcome::Accepted);
+        let Message::Pair { name, pin, .. } = asked.await.unwrap() else {
+            panic!("a pairing request");
+        };
+        assert_eq!(name, "Pocket");
+        assert_eq!(pin, "1234");
+        // Only meaningful on a machine not actually called that, which is
+        // every machine this has ever run on.
+        if dusk_core::peer::host_name() != "Pocket" {
+            assert_ne!(
+                name,
+                dusk_core::peer::host_name(),
+                "the asker's own name must not be substituted"
+            );
+        }
     }
 
     fn pair_cert_request() -> Message {

@@ -207,19 +207,27 @@ pub enum Outcome {
 
 /// Ask the Dusk at `address` to enter `pin`. `on_waiting` runs once someone
 /// on the other end is being asked, so the UI can say so.
+///
+/// `name` is what the host files the pairing under and shows the person it
+/// asks. Passed in rather than taken from [`host_name`] because the asking
+/// machine is not always one that has a useful one: every iPhone calls
+/// itself `localhost`, and a real Windows host duly filed the phone as
+/// "localhost". A desktop passes its own host name and nothing changes.
 pub async fn ask(
     address: &str,
     pin: &str,
+    name: &str,
     proof: Option<Proof>,
     on_waiting: impl FnOnce(),
 ) -> Outcome {
-    ask_at(address, PORT, pin, proof, on_waiting).await
+    ask_at(address, PORT, pin, name, proof, on_waiting).await
 }
 
 pub async fn ask_at(
     address: &str,
     port: u16,
     pin: &str,
+    name: &str,
     proof: Option<Proof>,
     on_waiting: impl FnOnce(),
 ) -> Outcome {
@@ -230,7 +238,7 @@ pub async fn ask_at(
     let (read, mut write) = stream.into_split();
     let request = Message::Pair {
         pin: pin.to_string(),
-        name: host_name(),
+        name: name.to_string(),
         proof,
     };
     if send(&mut write, &request).await.is_err() {

@@ -207,6 +207,10 @@ char *dusk_account_pair_cert(const char *stored, const char *address,
  *
  * A host whose Dusk does not answer comes back as an error at once rather
  * than holding a pairing open: nobody here is being shown a PIN to type.
+ *
+ * device_name is what the host files the pairing under and shows to whoever
+ * it asks. It has to be passed: every iPhone calls itself "localhost", so a
+ * host that took the asker's own hostname filed the phone as that.
  */
 char *dusk_account_pair_pin(const char *stored, const char *address,
                             uint16_t http_port, uint16_t https_port,

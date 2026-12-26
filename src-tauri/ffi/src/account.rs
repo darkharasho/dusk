@@ -565,6 +565,11 @@ fn carried_pin() -> Result<String, String> {
 /// nobody here is being shown a PIN to type, so there is nothing to wait for
 /// and the call returns rather than holding a pairing open for two minutes.
 ///
+/// `device_name` is what the host files the pairing under, on both halves:
+/// Sunshine's own paired-client list and the Dusk beside it. It has to be
+/// given rather than taken from the system, because every iPhone calls
+/// itself `localhost` — and a real host duly filed the phone as that.
+///
 /// # Safety
 /// Every pointer must be null or a valid NUL-terminated UTF-8 string.
 #[no_mangle]
@@ -647,7 +652,15 @@ pub unsafe extern "C" fn dusk_account_pair_pin(
             algo,
         );
         tokio::pin!(pairing);
-        let asking = peer::ask(peer::host_part(&address), &pin, Some(proof), || {});
+        // This device's own name, not `host_name()`: every iPhone calls
+        // itself `localhost`, and a real host filed the phone under that.
+        let asking = peer::ask(
+            peer::host_part(&address),
+            &pin,
+            &device_name,
+            Some(proof),
+            || {},
+        );
         tokio::pin!(asking);
 
         let mut asked = false;

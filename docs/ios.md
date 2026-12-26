@@ -37,6 +37,13 @@ Working and proved on hardware:
   certificate as paired on a fresh connection, and a wrong one arrives as
   `DuskError.wrongPin` rather than a timeout. `PairedHosts` remembers which
   machines this device has paired with.
+- **The grid** — React, the phone build of the desktop's UI
+  (`src/phone/`), inside a Capacitor shell with `DuskPlugin` forwarding onto
+  DuskKit. Your machines first, then other machines on this network, and a
+  Settings screen with Account and About.
+- **Signing in, and pairing with no PIN** — the same scheme as the desktop
+  and unchanged on the wire, so a host already out there accepts it without
+  an update. See "The account on a phone" below.
 - **A screen the client's shape, on a Wayland host** — `vkms` plus
   `kscreen-doctor`, driven end to end through the shipped build: a client asks
   for 2388x1668, the host answers 2384x1668 and its virtual output becomes that.
@@ -45,14 +52,7 @@ Working and proved on hardware:
 
 The ordering is dependency, not preference.
 
-### 1. The device grid
-
-SwiftUI, rebuilt rather than shared with the React desktop UI. `HostRegistry`
-already holds the state and folds two addresses for one machine onto one card;
-the views are thin over it. This is the first point at which there is something
-to look at on a phone.
-
-### 2. The stream
+### 1. The stream
 
 The bulk of the remaining work, and deliberately last.
 
@@ -65,12 +65,50 @@ Note what pairing in core bought here. Before it, the fork was also the only
 way to *pair* on iOS, which forced it earlier in the order than its size
 deserved. It no longer is.
 
-### 3. Touch as a desktop input
+### 2. Touch as a desktop input
 
 A desktop being read is not a game, and this is where the remote-desktop
 framing stops being a slogan. A trackpad-style indirect pointer, text input
 that does not fight the on-screen keyboard, and something sane for
 right-click. None of this is streaming work and none of it is in the fork.
+
+## The account on a phone
+
+A phone takes part in the desktop's scheme exactly as it is: it signs its
+pairing request with its own key, and the host checks that signature against
+the account's machine list. Nothing new goes over the wire, so a host running
+a Dusk from before any of this accepts one of these pairings.
+
+**The orchestration is shared, not copied.** What was the desktop's
+`account::AccountState` is now `dusk_core::account::session::AccountSession`,
+with the keystore supplied rather than assumed. Every rule in it had to hold
+on a phone too — never minting a replacement identity when the keystore
+merely cannot be read, keeping the same machine id across signing in again,
+noticing a token that has lapsed rather than reporting every machine as a
+stranger — and a second copy of those rules is a second place to get them
+wrong. The first time one of them was got wrong it cost two machines their
+entries on the account.
+
+**The phone's entry says it is a client.** A machine's entry on the account
+gains `client: true`, written only by a device that can never host. A grid
+skips those: nothing can be streamed from a phone, so a card for one would
+offer a stream that cannot exist. The field is omitted when false, so a
+desktop's entry is byte-for-byte what it always was, and an older Dusk
+ignores a field it has never heard of — it will show a card for the phone
+with no address until it is updated, which is cosmetic and nothing else.
+
+**Secrets never leave the native layer.** Every bridge call takes the stored
+sign-in as an opaque blob and hands back a new one when it changed; the blob
+holds the token and both private keys and lives in the Keychain,
+`WhenUnlockedThisDeviceOnly`, in the data-protection keychain. `AccountState`
+— the whole of what the page is given — has no token and no key in it, and
+there is no call that would hand one over.
+
+**Pairing is attempted once per machine.** The grid polls every two seconds; a
+machine that answers "use a PIN" is never asked again, because nothing about
+that changes on a timer and a loop of refusals at a stranger's machine is the
+opposite of pairing quietly. One that failed for a reason that may pass is
+tried again after a minute.
 
 ## Decisions already made
 

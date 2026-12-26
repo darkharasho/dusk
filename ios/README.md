@@ -8,14 +8,17 @@ your hosts and this device is not one of them.
 
 | | |
 |---|---|
-| `DuskKit/` | The Swift side: `Dusk` (an actor over the C ABI), `HostBrowser` (Bonjour), `IdentityStore` (Keychain), `HostRegistry` (what the grid binds to) |
+| `DuskKit/` | The Swift side: `Dusk` (an actor over the C ABI), `HostBrowser` (Bonjour), `IdentityStore` and `AccountStore` (Keychain), `Account` (the sign-in), `HostRegistry` (what the grid binds to) |
+| `App/` | The Capacitor shell. `DuskPlugin.swift` forwards the page's calls onto DuskKit and nothing more |
 | `../src-tauri/ffi/` | `dusk-ffi`, the C ABI over `dusk-core` |
 | `../src-tauri/core/` | `dusk-core`, the platform-independent half — host records, pairing, GameStream queries |
 
 What an iOS client can do today: mint and keep its own identity, find hosts
 on the network, ask each whether it is up, busy and paired, fold two
-addresses for one machine onto one card, and **pair with a host from the
-device** — showing a PIN that is typed on the host, with no desktop involved.
+addresses for one machine onto one card, **pair with a host from the
+device** — showing a PIN that is typed on the host, with no desktop involved
+— and **sign in with GitHub so your own machines pair with no PIN at all**,
+which is the desktop's scheme unchanged on the wire.
 
 Verified against real hardware (a Mac mini and a Bazzite box, both running
 Sunshine): Bonjour finds both, each resolves and probes in ~2s, and a
@@ -23,6 +26,12 @@ certificate paired with Bazzite reads back as `paired` with the app it is
 running.
 
 ## Building
+
+The GitHub OAuth client ID is baked into `dusk-core` at build time and is
+public by design — the device flow has no secret. CI sets
+`DUSK_GITHUB_CLIENT_ID` from a repository variable; a local build can keep it
+in the repo's untracked `.env`. With none, the app says sign-in is
+unavailable in this build rather than failing somewhere obscure.
 
 ```sh
 # The Rust library, for this Mac — needed before `swift build`/`swift test`.
@@ -77,15 +86,14 @@ pair again.
 
 ## Not done yet
 
+- **A real-device pass on the Keychain.** `swift test` runs in an unsigned
+  test bundle, which has no data-protection keychain to reach: the test that
+  checks the sign-in is stored `WhenUnlockedThisDeviceOnly` says so and skips
+  (`OSStatus -34018`). In the app, signed even to run locally, it works.
 - **The stream.** The plan is to fork moonlight-ios and reskin it rather than
   embed moonlight-common-c: the fork already has VideoToolbox decode,
   GameController input, touch controls and an overlay. This is the bulk of
   the remaining work.
-- **Exposing pairing through the C ABI.** `dusk_core::pairing` does the
-  handshake and is proved against a real host, but `dusk-ffi` does not expose
-  it yet — it wants the Swift side of "show the PIN and wait" first.
-- **The device grid.** SwiftUI, rebuilt rather than shared with the React
-  desktop UI.
 
 ## Distribution
 

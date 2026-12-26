@@ -141,10 +141,13 @@ pub enum Poll {
 ///
 /// `refresh` is kept only so the stored shape need not change if GitHub ever
 /// permits this from a public client. Nothing reads it.
-/// Serialised so a client with a device flow split across several calls can
-/// hold what it was given between them — the phone's bridge polls in one call
-/// and finishes the sign-in in another. Never logged, never shown, and on
-/// Apple platforms never anywhere but the Keychain.
+///
+/// # Why this is serialisable
+///
+/// A client whose device flow is split across several calls has to hold what
+/// GitHub handed back between them — the phone's bridge polls in one call and
+/// finishes the sign-in in another. Never logged, never shown, and on Apple
+/// platforms never anywhere but the Keychain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tokens {
     pub access: String,
@@ -546,6 +549,26 @@ mod tests {
                 client: false,
             }
         );
+    }
+
+    /// A build made without the ID has to *say* sign-in is unavailable, and
+    /// the screens key off exactly this. The runtime override is what a
+    /// developer uses; `option_env!` is what CI bakes in.
+    #[test]
+    fn a_build_with_no_client_id_has_no_sign_in() {
+        // Whatever this build baked in, an empty override is no ID: a blank
+        // repository variable in CI must not read as a usable one.
+        let before = std::env::var("DUSK_GITHUB_CLIENT_ID").ok();
+        std::env::set_var("DUSK_GITHUB_CLIENT_ID", "   ");
+        assert_eq!(client_id(), None, "blank is not an ID");
+
+        std::env::set_var("DUSK_GITHUB_CLIENT_ID", "Iv1.anexample");
+        assert_eq!(client_id().as_deref(), Some("Iv1.anexample"));
+
+        match before {
+            Some(value) => std::env::set_var("DUSK_GITHUB_CLIENT_ID", value),
+            None => std::env::remove_var("DUSK_GITHUB_CLIENT_ID"),
+        }
     }
 
     #[test]

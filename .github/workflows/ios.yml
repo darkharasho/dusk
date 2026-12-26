@@ -58,7 +58,12 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
 
+      # Submodules, because `ios/vendor/moonlight-common-c` is one — the
+      # streaming protocol, pinned by commit — and it has two of its own
+      # (enet, nanors) that it does not compile without.
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - uses: actions/setup-node@v4
         with:
@@ -78,6 +83,22 @@ jobs:
 
       - name: Build the Rust library
         run: src-tauri/ffi/build-xcframework.sh
+
+      # libopus and libcrypto, which the streaming client links and which are
+      # not in the repository: 40 MB of static archives nobody here built.
+      # Upstream's own prebuilt ones, pinned by release tag and checked
+      # against a digest in the script. Cached on the tag, so a run that is
+      # not the first does not download them again.
+      - name: Cache the streaming client's libraries
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: ios/vendor/deps
+          key: ios-deps-v4
+
+      - name: Fetch the streaming client's libraries
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: scripts/fetch-ios-deps.sh
 
       # The Rust and Swift below the bridge, checked before anything is built
       # on top of it. The Swift tests link the macOS library, so it is built
@@ -127,6 +148,18 @@ jobs:
           xcodebuild -project "$PROJECT" -scheme App -configuration Release \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build
+
+      # And for the device SDK, which is a different build and not a
+      # formality: the streaming client links hand-written arm64 assembly in
+      # libcrypto and libopus, and the simulator and device slices of both are
+      # separate archives found through separate search paths. A build that
+      # links one says nothing about the other.
+      - name: Compile for a device (unsigned)
+        if: steps.secrets.outputs.sign == 'false'
+        run: |
+          xcodebuild -project "$PROJECT" -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 
       - name: Archive, sign and upload to App Store Connect
         id: upload

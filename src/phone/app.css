@@ -244,3 +244,16 @@ body {
   font: var(--axi-t-small);
   line-height: 1.35;
 }
+
+/* A card whose machine can be streamed from is a button. It needs to look
+   like one without becoming one: the Pair button on an unpaired card is
+   still the only thing on a card that is pressable, and making every card
+   look alike would hide which. So: a pointer and a lift, and nothing that
+   changes the card's own ink. */
+.dusk-card--open {
+  cursor: pointer;
+}
+
+.dusk-card--open:active {
+  transform: translate(2px, 2px);
+}

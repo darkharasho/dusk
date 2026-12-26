@@ -14,6 +14,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+
+        #if DEBUG
+            // `-dusk-stream-preview <screen>` puts one of the stream's own
+            // screens up with no host involved. See `StreamPreview`; none of
+            // it is in a release build.
+            if let root = window?.rootViewController {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    StreamPreview.present(from: root)
+                }
+            }
+        #endif
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

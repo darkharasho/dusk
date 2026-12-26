@@ -4,6 +4,7 @@ import { Dusk, type AccountView, type GridState, type Machine } from "./dusk";
 import { Icon } from "../components/Icon";
 import { AddMachine } from "./AddMachine";
 import { MachineCard, machineState } from "./MachineCard";
+import { canOpen, openStream } from "./openStream";
 import { PairSheet, type Pairing } from "./PairSheet";
 import { Settings, type SettingsSection } from "./Settings";
 
@@ -248,6 +249,7 @@ export function App() {
                     machine={machine}
                     signedIn={account?.user != null}
                     onPair={() => void beginPairing(machine)}
+                    onOpen={canOpen(machine) ? () => void openStream(machine) : undefined}
                   />
                 ))}
               </div>
@@ -286,6 +288,7 @@ export function App() {
                     machine={machine}
                     signedIn={account?.user != null}
                     onPair={() => void beginPairing(machine)}
+                    onOpen={canOpen(machine) ? () => void openStream(machine) : undefined}
                   />
                 ))}
               </div>

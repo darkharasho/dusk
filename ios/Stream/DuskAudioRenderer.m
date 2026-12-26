@@ -14,7 +14,10 @@
 /// burst of network jitter does not leave the queue empty; few enough that
 /// the sound does not noticeably trail the picture, which for a desktop is
 /// the only thing about audio anyone will notice.
-static const int kBufferCount = 16;
+// A macro rather than a `const int`: C does not treat a const as a constant
+// expression, so the arrays below would be variable-length arrays, which
+// clang accepts only as an extension and warns about.
+#define kBufferCount 16
 
 static AudioQueueRef sQueue;
 static AudioQueueBufferRef sBuffers[kBufferCount];

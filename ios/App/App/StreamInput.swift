@@ -1,0 +1,173 @@
+// DuskKit is not imported: `scripts/wire-ios-project.rb` compiles its
+// *sources* into this target, so its types are already here. An
+// `import DuskKit` would look for a module that does not exist.
+import UIKit
+
+/// Where ``PointerInput`` and key presses actually go.
+///
+/// The one place in the app that calls the streaming library's input
+/// functions. Everything above it deals in values — which is what makes the
+/// gesture rules testable — and this turns them into `LiSend…` calls.
+///
+/// Why it is a class and not free functions: the library's input functions
+/// are process-global, so something has to be able to stop sending when a
+/// session ends. A session that keeps sending after `LiStopConnection`
+/// writes into a socket that is gone.
+final class StreamInput {
+    /// False once the session is over. Checked on every call rather than
+    /// trusted to the caller: input arrives from touch callbacks and a key
+    /// window, and both outlive a connection that failed.
+    private(set) var isLive = true
+
+    /// How long a synthetic click holds the button down.
+    ///
+    /// 100 ms, which is moonlight-ios's number. A press and release in the
+    /// same millisecond is not a click as far as some hosts are concerned:
+    /// the window manager sees the button go down and up inside one event
+    /// loop turn and drops it.
+    private static let clickHold: TimeInterval = 0.100
+
+    func stop() {
+        isLive = false
+    }
+
+    func send(_ events: [PointerInput]) {
+        guard isLive else { return }
+        for event in events {
+            switch event {
+            case .move(let dx, let dy):
+                LiSendMouseMoveEvent(dx, dy)
+            case .scroll(let amount):
+                LiSendHighResScrollEvent(amount)
+            case .press(let button):
+                LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), Self.code(button))
+            case .release(let button):
+                LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), Self.code(button))
+            case .click(let button):
+                click(button)
+            }
+        }
+    }
+
+    /// A press, a wait, and a release — off the main thread.
+    ///
+    /// The wait is why this is not two calls in a row. Done on the main
+    /// thread it would freeze the picture for a tenth of a second on every
+    /// tap.
+    private func click(_ button: PointerInput.Button) {
+        let code = Self.code(button)
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            guard self?.isLive == true else { return }
+            LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), code)
+            Thread.sleep(forTimeInterval: Self.clickHold)
+            guard self?.isLive == true else { return }
+            LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), code)
+        }
+    }
+
+    private static func code(_ button: PointerInput.Button) -> Int32 {
+        switch button {
+        case .left: BUTTON_LEFT
+        case .right: BUTTON_RIGHT
+        case .middle: BUTTON_MIDDLE
+        }
+    }
+
+    // ------------------------------------------------------------- keyboard
+
+    /// A key from the on-screen bar or a hardware keyboard.
+    ///
+    /// The codes are Windows virtual key codes, which is what the protocol
+    /// carries whatever the host runs — Sunshine on Linux and macOS
+    /// translates them at its end.
+    enum Key {
+        case escape, tab, backspace, enter, delete
+        case left, right, up, down
+        case home, end, pageUp, pageDown
+        /// A character typed on the on-screen keyboard.
+        case character(Character)
+
+        /// The virtual key code, or nil for a character that has none.
+        var code: Int16? {
+            switch self {
+            case .escape: 0x1B
+            case .tab: 0x09
+            case .backspace: 0x08
+            case .enter: 0x0D
+            case .delete: 0x2E
+            case .left: 0x25
+            case .up: 0x26
+            case .right: 0x27
+            case .down: 0x28
+            case .home: 0x24
+            case .end: 0x23
+            case .pageUp: 0x21
+            case .pageDown: 0x22
+            case .character: nil
+            }
+        }
+    }
+
+    /// Which modifiers are being held by the on-screen bar.
+    ///
+    /// Sticky, because there is only one hand free: Ctrl is tapped, stays
+    /// down, and the next key sends with it. A hardware keyboard carries its
+    /// own modifiers and never touches this.
+    struct Modifiers: OptionSet {
+        let rawValue: Int32
+        static let shift = Modifiers(rawValue: Int32(MODIFIER_SHIFT))
+        static let ctrl = Modifiers(rawValue: Int32(MODIFIER_CTRL))
+        static let alt = Modifiers(rawValue: Int32(MODIFIER_ALT))
+        /// Command on a Mac host, Windows on a PC. One key, two names, and
+        /// the UI shows whichever the host answered with.
+        static let meta = Modifiers(rawValue: Int32(MODIFIER_META))
+    }
+
+    /// Tap a key: down, then up.
+    func tap(_ key: Key, modifiers: Modifiers = []) {
+        guard isLive else { return }
+
+        if case .character(let character) = key {
+            type(character, modifiers: modifiers)
+            return
+        }
+        guard let code = key.code else { return }
+        LiSendKeyboardEvent(code, CChar(KEY_ACTION_DOWN), CChar(modifiers.rawValue))
+        LiSendKeyboardEvent(code, CChar(KEY_ACTION_UP), CChar(modifiers.rawValue))
+    }
+
+    /// A character from the on-screen keyboard.
+    ///
+    /// `KeyboardSupport` — vendored — does the translating, because mapping
+    /// a Unicode scalar onto a virtual key code and a shift state is a table
+    /// nobody should write twice. It wants a `UIKey`, which only arrives
+    /// from a real keyboard, so the table is reached through its
+    /// `translateKeyEvent:` entry point instead.
+    private func type(_ character: Character, modifiers: Modifiers) {
+        guard let utf16 = String(character).utf16.first else { return }
+
+        let event = KeyboardSupport.translateKeyEvent(utf16, with: [])
+        guard event.keycode != 0 else { return }
+
+        let combined = CChar(modifiers.rawValue | Int32(event.modifier))
+        LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_DOWN), combined)
+        LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_UP), combined)
+    }
+
+    /// A press from a hardware keyboard.
+    ///
+    /// iPad with a Magic Keyboard, which comes close to free: `UIKey` is
+    /// exactly what the vendored translator takes, so this is a forward.
+    func hardwareKey(_ key: UIKey, down: Bool) -> Bool {
+        guard isLive else { return false }
+        return KeyboardSupport.sendKeyEvent(key, down: down)
+    }
+
+    /// A scroll from a trackpad or a mouse wheel on iPad.
+    func scroll(by delta: CGFloat) {
+        guard isLive else { return }
+        let amount = Int16(clamping: Int(delta * 10))
+        guard amount != 0 else { return }
+        LiSendHighResScrollEvent(amount)
+    }
+}

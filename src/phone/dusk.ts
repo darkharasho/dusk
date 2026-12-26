@@ -183,6 +183,28 @@ export interface DuskPlugin {
 
   /** What this build is: the app's version, and the bridge's. */
   appVersion(): Promise<{ version: string; build: string; core: string }>;
+
+  /**
+   * Open a paired machine's desktop, full screen over this page.
+   *
+   * **Resolves as soon as the view is up, not when the stream connects.**
+   * The native view owns the whole screen from that point and says what it is
+   * doing itself; a promise that waited would leave the card's tap looking
+   * dead for the several seconds a launch can take.
+   *
+   * Everything the stream needs about the machine is passed in rather than
+   * looked up again below: the card is drawn from exactly these fields, and a
+   * second copy read out of the registry may have been folded onto another
+   * address since the tap.
+   */
+  startStream(options: {
+    address: string;
+    name: string;
+    /** Sunshine's id, which is what the host's certificate is filed under. */
+    uniqueId: string | null;
+    /** The last round trip, which decides whether this looks like a LAN. */
+    rttMs: number;
+  }): Promise<void>;
 }
 
 export const Dusk = registerPlugin<DuskPlugin>("Dusk");

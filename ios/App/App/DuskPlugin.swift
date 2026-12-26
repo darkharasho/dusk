@@ -40,6 +40,10 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "signOut", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSignInPage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "appVersion", returnType: CAPPluginReturnPromise),
+        // Implemented in `DuskPluginStream.swift`, which is the one call
+        // here that puts a view controller on the screen rather than
+        // forwarding onto DuskKit.
+        CAPPluginMethod(name: "startStream", returnType: CAPPluginReturnPromise),
     ]
 
     private let dusk = Dusk()

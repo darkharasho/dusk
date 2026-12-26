@@ -86,7 +86,7 @@ rm -rf "$DEPS"
 mkdir -p "$DEPS"
 unzip -q "$TMP/$DEPS_ASSET" \
     "opus/include/*" "opus/lib/iOS/*" "opus/lib/iOS-Sim/*" \
-    "openssl/include/*" "openssl/lib/iOS/libcrypto.a" "openssl/lib/iOS-Sim/libcrypto.a" \
+    "openssl/include/*" "openssl/lib/iOS/*" "openssl/lib/iOS-Sim/*" \
     -d "$DEPS"
 
 echo "$DEPS_TAG" > "$STAMP"

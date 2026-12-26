@@ -12,12 +12,16 @@ export function MachineCard({
   machine,
   signedIn,
   onPair,
+  onOpen,
 }: {
   machine: Machine;
   /** Whether this device has an account at all: the hint about opening Dusk
    *  on a machine is only worth saying to someone who could then pair. */
   signedIn: boolean;
   onPair: () => void;
+  /** Tapped to open this machine's desktop. Absent on a card that cannot be
+   *  streamed from, which keeps its present behaviour exactly. */
+  onOpen?: () => void;
 }) {
   const { label, strip, chipClass } = machineState(machine);
   const { reachability } = machine;
@@ -25,8 +29,11 @@ export function MachineCard({
 
   return (
     <article
-      className={`axi-card${strip ? " axi-card--strip" : ""}`}
+      className={`axi-card${strip ? " axi-card--strip" : ""}${onOpen ? " dusk-card--open" : ""}`}
       style={strip ? ({ "--axi-card-strip": strip } as CSSProperties) : undefined}
+      onClick={onOpen}
+      role={onOpen ? "button" : undefined}
+      tabIndex={onOpen ? 0 : undefined}
     >
       <div className="axi-card__head">
         <span className="axi-card__glyph" aria-hidden="true">

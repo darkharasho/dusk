@@ -1,0 +1,570 @@
+// DuskKit is not imported: `scripts/wire-ios-project.rb` compiles its
+// *sources* into this target, so its types are already here. An
+// `import DuskKit` would look for a module that does not exist.
+import AVFoundation
+import UIKit
+
+/// The machine a stream is for, as the grid knows it.
+struct StreamMachine {
+    let address: String
+    let name: String
+    /// What the grid measured. Decides whether this looks like a LAN or
+    /// something further away, which is what caps the bitrate.
+    let rttMs: UInt32
+    /// The certificate this host presented when it paired, from
+    /// ``PairedHosts``. Without it nothing is pinned.
+    let serverCertPem: String?
+}
+
+/// A machine's desktop, full screen.
+///
+/// Presented over the web view rather than drawn in it: the picture is a
+/// decoder writing into a `CALayer`, and every millisecond between a finger
+/// and the pointer it moves is a millisecond a compositor would have added.
+///
+/// # The four things it has to get right
+///
+/// - **Say what it is doing.** A launch can take seconds while a host
+///   switches display mode, and a black screen with nothing on it reads as
+///   broken.
+/// - **Say why when it fails, in words.** Never a code: a number names a
+///   failure nobody can act on.
+/// - **Leave the host as it was.** Anything held goes up before this view
+///   does, and the session is cancelled so the host closes it rather than
+///   waiting for a timeout.
+/// - **Survive the app going away.** iOS suspends a backgrounded app, which
+///   kills the stream; coming back rejoins the session the host is still
+///   running rather than starting a new one over the top of it.
+final class StreamViewController: UIViewController {
+    private let machine: StreamMachine
+    private let dusk: Dusk
+    private let identity: Identity
+
+    private var progress = StreamProgress()
+    private var session: StreamSession?
+    private var settings: StreamSettings?
+    private var connection: Connection?
+    /// The queue the connection runs on, held because it has to outlive the
+    /// call that starts it: `Connection` is an `NSOperation` that blocks for
+    /// the length of the session, and a queue released out from under it
+    /// takes the session with it.
+    private var connectionQueue: OperationQueue?
+    private var renderer: VideoDecoderRenderer?
+    private var callbacks: StreamCallbacks?
+    private let input = StreamInput()
+
+    private let video = StreamVideoView()
+    private let controls = StreamControls()
+    private let keyboardField = StreamKeyboardField()
+    private let status = StreamStatusView()
+
+    /// Set when the session ended and the host still has to be told.
+    private var needsCancel = false
+    /// Whether the app was put away while a stream was running, so coming
+    /// back knows to reconnect rather than sit on a frozen frame.
+    private var interrupted = false
+
+    #if DEBUG
+        /// Which of the stream's screens to show without a host. See
+        /// ``StreamPreview``; nil in every build that is not a developer
+        /// looking at a layout, and the whole thing is compiled out of a
+        /// release.
+        private var previewScreen: StreamPreview.Screen?
+
+        convenience init(
+            machine: StreamMachine, dusk: Dusk, identity: Identity,
+            preview: StreamPreview.Screen
+        ) {
+            self.init(machine: machine, dusk: dusk, identity: identity)
+            previewScreen = preview
+        }
+
+        /// What the preview needs to reach, and nothing more.
+        var videoForPreview: UIView { video }
+        var controlsForPreview: StreamControls { controls }
+        func showKeyboardForPreview() { keyboardField.becomeFirstResponder() }
+    #endif
+
+    init(machine: StreamMachine, dusk: Dusk, identity: Identity) {
+        self.machine = machine
+        self.dusk = dusk
+        self.identity = identity
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
+        // No swipe-to-dismiss: a drag downwards is a scroll on a desktop,
+        // and losing a session to one would be infuriating.
+        isModalInPresentation = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // ------------------------------------------------------- the screen
+
+    /// Landscape, because a desktop is wider than it is tall.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var prefersStatusBarHidden: Bool { true }
+    /// The home indicator sits over the bottom of the picture — the taskbar,
+    /// on most desktops.
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    /// A swipe from the bottom is a swipe on the desktop first; the system
+    /// gesture needs a second one.
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.bottom] }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = DuskInk.ground
+
+        for subview in [video, keyboardField, status, controls] as [UIView] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(subview)
+        }
+        NSLayoutConstraint.activate(
+            [video, controls, status].flatMap { subview in
+                [
+                    subview.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                    subview.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                    subview.topAnchor.constraint(equalTo: view.topAnchor),
+                    subview.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                ]
+            })
+        // Zero-sized and invisible: it exists only to be first responder so
+        // iOS shows a keyboard.
+        NSLayoutConstraint.activate([
+            keyboardField.widthAnchor.constraint(equalToConstant: 0),
+            keyboardField.heightAnchor.constraint(equalToConstant: 0),
+        ])
+
+        video.input = input
+        controls.delegate = self
+        controls.onKeyboard = { [weak self] in self?.toggleKeyboard() }
+        keyboardField.onText = { [weak self] character in
+            guard let self else { return }
+            input.tap(.character(character), modifiers: controls.heldModifiers)
+            controls.modifiersWereUsed()
+        }
+        keyboardField.onBackspace = { [weak self] in self?.input.tap(.backspace) }
+
+        status.onRetry = { [weak self] in self?.retry() }
+        status.onClose = { [weak self] in self?.leave() }
+
+        // Keep the screen awake. A desktop being read gets no touches for
+        // minutes at a time, and the screen going dark mid-sentence is the
+        // most obvious possible failure.
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        watchTheApp()
+        render()
+        connect()
+    }
+
+    deinit {
+        UIApplication.shared.isIdleTimerDisabled = false
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    // -------------------------------------------------------- connecting
+
+    private func connect() {
+        progress = StreamProgress()
+        render()
+
+        #if DEBUG
+            if let previewScreen {
+                showPreview(previewScreen)
+                return
+            }
+        #endif
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                // What the host will stream at for a screen this size. It
+                // answers with the nearest it can manage, which on a host
+                // that cannot size a stream at all is its own monitor — and
+                // that is still the size to ask for, because it is what will
+                // be encoded.
+                let panel = StreamSettings.devicePanel
+                let screen = try await dusk.hostScreen(machine.address, fitting: panel)
+                let settings = StreamSettings.forStream(
+                    size: (screen.width, screen.height),
+                    network: .seen(rttMs: machine.rttMs, throughTunnel: false))
+                self.settings = settings
+
+                let target = StreamTarget(
+                    address: machine.address,
+                    identity: identity,
+                    serverCertPem: machine.serverCertPem)
+                let extra = String(cString: LiGetLaunchUrlQueryParameters())
+                let session = try await dusk.beginStream(target, settings, extraQuery: extra)
+                self.session = session
+                needsCancel = true
+
+                // Which name Super goes by over there, so the key is labelled
+                // with the word on the keyboard somebody is used to.
+                controls.metaKeyName = (screen.os?.lowercased() == "macos") ? "Cmd" : "Win"
+
+                start(session, settings)
+            } catch {
+                progress.failed(StreamFailure.from(error))
+                render()
+            }
+        }
+    }
+
+    /// Hand the session to the streaming client.
+    private func start(_ session: StreamSession, _ settings: StreamSettings) {
+        guard let riKey = session.riKeyBytes else {
+            progress.failed(StreamFailure(reason: "Dusk could not read this machine's reply."))
+            render()
+            return
+        }
+
+        let config = StreamConfiguration()
+        config.host = machine.address
+        config.httpsPort = Dusk.tlsPort
+        config.appVersion = session.appVersion
+        config.gfeVersion = session.gfeVersion
+        config.rtspSessionUrl = session.rtspSessionUrl
+        config.serverCodecModeSupport = session.serverCodecModeSupport
+        config.width = Int32(session.width)
+        config.height = Int32(session.height)
+        config.frameRate = Int32(session.fps)
+        config.bitRate = Int32(settings.bitrateKbps)
+        config.riKey = riKey
+        config.riKeyId = session.riKeyId
+        config.audioConfiguration = Int32(bitPattern: session.audioConfiguration)
+        config.supportedVideoFormats = settings.videoFormats.rawValue
+        // A desktop being read, not a game: one frame of latency to smooth
+        // jitter is the wrong trade when the picture is mostly still.
+        config.useFramePacing = false
+        config.optimizeGameSettings = false
+        config.playAudioOnPC = false
+        config.multiController = false
+
+        video.hostSize = (session.width, session.height)
+
+        let callbacks = StreamCallbacks()
+        callbacks.onStage = { [weak self] stage in
+            self?.progress.stage(stage)
+            self?.render()
+        }
+        callbacks.onVideo = { [weak self] in
+            self?.progress.sawVideo()
+            self?.render()
+        }
+        callbacks.onStageFailed = { [weak self] stage, code in
+            self?.progress.failed(StreamFailure.fromStageFailed(stage, code: code))
+            self?.render()
+        }
+        callbacks.onTerminated = { [weak self] code in
+            self?.progress.connectionTerminated(code: code)
+            self?.render()
+        }
+        callbacks.onLaunchFailed = { [weak self] why in
+            self?.progress.failed(StreamFailure(reason: why))
+            self?.render()
+        }
+        self.callbacks = callbacks
+
+        let renderer = VideoDecoderRenderer(
+            view: video, callbacks: callbacks, useFramePacing: config.useFramePacing)
+        self.renderer = renderer
+
+        // `-initWithConfig:…` returns `id`, which Swift reads as failable.
+        // It never actually returns nil, but the alternative to handling it
+        // is a `!` that would crash rather than say anything.
+        guard let connection = Connection(
+            config: config, renderer: renderer, connectionCallbacks: callbacks)
+        else {
+            progress.failed(StreamFailure(reason: "Dusk could not start the stream."))
+            render()
+            return
+        }
+        self.connection = connection
+        // `Connection` is an NSOperation and blocks for the length of the
+        // session, so it gets a queue of its own rather than the main one.
+        let queue = OperationQueue()
+        connectionQueue = queue
+        queue.addOperation(connection)
+    }
+
+    private func retry() {
+        tearDownConnection()
+        connect()
+    }
+
+    // ---------------------------------------------------------- the state
+
+    /// Draw whatever state the session is in now.
+    ///
+    /// One function and one source of truth. Every transition arrives from
+    /// somewhere else — the bridge, a C callback on the library's own
+    /// thread, the app being put away — and the version of this that set
+    /// labels from each callsite showed a spinner over a live picture.
+    private func render() {
+        let paint = { [weak self] in
+            guard let self else { return }
+            switch progress.state {
+            case .connecting(let stage):
+                status.showConnecting(to: machine.name, stage: stage)
+                video.isHidden = true
+                controls.isHidden = true
+            case .streaming:
+                status.hide()
+                video.isHidden = false
+                controls.isHidden = false
+            case .failed(let failure):
+                status.showFailure(failure, machine: machine.name)
+                video.isHidden = true
+                controls.isHidden = true
+                endKeyboard()
+            case .ended:
+                // Nothing to show: the grid is behind this view and going
+                // back to it is the whole of what "ended" means.
+                leave()
+            }
+            setNeedsUpdateOfHomeIndicatorAutoHidden()
+        }
+        if Thread.isMainThread {
+            paint()
+        } else {
+            DispatchQueue.main.async(execute: paint)
+        }
+    }
+
+    // ------------------------------------------------------------- ending
+
+    /// Stop the stream and go back to the grid.
+    ///
+    /// The order matters and each step is here for a reason: let go of
+    /// anything held *before* the connection closes, or the host keeps a
+    /// button down; tell the host the session is over so it closes rather
+    /// than waiting for a timeout; and only then dismiss.
+    private func leave() {
+        video.releaseEverything()
+        tearDownConnection()
+        tellTheHost()
+        UIApplication.shared.isIdleTimerDisabled = false
+        endKeyboard()
+        dismiss(animated: true)
+    }
+
+    private func tearDownConnection() {
+        input.stop()
+        connection?.terminate()
+        connection = nil
+        connectionQueue = nil
+        renderer = nil
+        callbacks = nil
+    }
+
+    /// `/cancel`, so the host closes the session now.
+    ///
+    /// Fire and forget, and not waited on: the stream is already gone from
+    /// this device's point of view, and a host that cannot be reached to be
+    /// told is not a failure anyone can act on. What it buys is a machine
+    /// that can be streamed to again at once instead of one that reads as
+    /// busy for the next half minute.
+    private func tellTheHost() {
+        guard needsCancel, let settings else { return }
+        needsCancel = false
+        let target = StreamTarget(
+            address: machine.address, identity: identity, serverCertPem: machine.serverCertPem)
+        let dusk = dusk
+        Task.detached(priority: .utility) {
+            _ = try? await dusk.cancelStream(target, settings)
+        }
+    }
+
+    // --------------------------------------------------------- the keyboard
+
+    private func toggleKeyboard() {
+        if keyboardField.isFirstResponder {
+            endKeyboard()
+        } else {
+            keyboardField.becomeFirstResponder()
+        }
+    }
+
+    private func endKeyboard() {
+        keyboardField.resignFirstResponder()
+    }
+
+    /// A hardware keyboard on an iPad, which comes nearly free: `UIKey` is
+    /// what the vendored translator already takes.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            if let key = press.key, input.hardwareKey(key, down: true) { handled = true }
+        }
+        if !handled { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            if let key = press.key, input.hardwareKey(key, down: false) { handled = true }
+        }
+        if !handled { super.pressesEnded(presses, with: event) }
+    }
+
+    // ------------------------------------------------- away and back again
+
+    /// iOS suspends a backgrounded app, which stops the decoder and lets the
+    /// stream time out. There is no keeping it alive, so the honest thing is
+    /// to end it cleanly on the way out and rejoin on the way back in —
+    /// which works because the host is still running the session and
+    /// `/resume` is what rejoins one.
+    private func watchTheApp() {
+        let centre = NotificationCenter.default
+        centre.addObserver(
+            self, selector: #selector(wentAway),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        centre.addObserver(
+            self, selector: #selector(cameBack),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    @objc private func wentAway() {
+        guard case .streaming = progress.state else { return }
+        interrupted = true
+        // Let go of anything held first: a session suspended mid-drag leaves
+        // the host's button down with nothing to release it.
+        video.releaseEverything()
+        tearDownConnection()
+        // Deliberately *not* cancelled on the host. The session staying open
+        // over there is what makes coming back a resume rather than a
+        // relaunch, and a relaunch would throw away whatever was on screen.
+        progress = StreamProgress()
+    }
+
+    @objc private func cameBack() {
+        guard interrupted else { return }
+        interrupted = false
+        connect()
+    }
+}
+
+#if DEBUG
+
+    extension StreamViewController {
+        /// Drive the view into one of its states with no host involved.
+        ///
+        /// Deliberately goes through `StreamProgress` and the real views
+        /// rather than setting labels: a preview that drew the failure screen
+        /// its own way would stop being evidence about the failure screen.
+        func showPreview(_ screen: StreamPreview.Screen) {
+            switch screen {
+            case .connecting:
+                progress.stage("RTSP handshake")
+            case .failed:
+                progress.failed(
+                    StreamFailure(
+                        reason: "No video arrived from this machine. Something between here and "
+                            + "there is blocking it — a firewall on the host, or a network that "
+                            + "does not pass its video ports."))
+            case .unpaired:
+                progress.failed(
+                    StreamFailure.from(
+                        DuskError.notPaired(
+                            "This machine no longer recognises this device. Pair with it again.")))
+            case .streaming, .keyboard:
+                progress.sawVideo()
+                showTestPattern()
+                if screen == .keyboard {
+                    // Both at once, because the question the screenshot
+                    // answers is whether the keyboard and the controls fight
+                    // over the same corner.
+                    openPreviewControls()
+                }
+            }
+            render()
+        }
+
+        private func showTestPattern() {
+            let size = view.bounds.size
+            let pattern = UIImageView(
+                image: StreamPreview.testPattern(
+                    size: size, label: "\(Int(size.width))x\(Int(size.height)) \u{00B7} test pattern"))
+            pattern.frame = view.bounds
+            pattern.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            videoForPreview.addSubview(pattern)
+        }
+
+        private func openPreviewControls() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.controlsForPreview.openForPreview()
+                self?.showKeyboardForPreview()
+            }
+        }
+    }
+
+#endif
+
+// ------------------------------------------------------------- callbacks
+
+/// What the streaming library reports, as closures.
+///
+/// A class because the library wants an object conforming to its protocol,
+/// and closures because everything it reports goes to one place. Every one
+/// of these arrives on a thread inside the library, which is why
+/// ``StreamViewController/render()`` checks what thread it is on rather than
+/// assuming.
+final class StreamCallbacks: NSObject, ConnectionCallbacks {
+    var onStage: ((String) -> Void)?
+    var onStageFailed: ((String, Int32) -> Void)?
+    var onTerminated: ((Int32) -> Void)?
+    var onLaunchFailed: ((String) -> Void)?
+    var onVideo: (() -> Void)?
+
+    func connectionStarted() {}
+
+    func connectionTerminated(_ errorCode: Int32) {
+        onTerminated?(errorCode)
+    }
+
+    func stageStarting(_ stageName: UnsafePointer<CChar>?) {
+        guard let stageName else { return }
+        onStage?(String(cString: stageName))
+    }
+
+    func stageComplete(_ stageName: UnsafePointer<CChar>?) {}
+
+    func stageFailed(_ stageName: UnsafePointer<CChar>?, withError errorCode: Int32, portTestFlags: Int32) {
+        onStageFailed?(stageName.map { String(cString: $0) } ?? "", errorCode)
+    }
+
+    func launchFailed(_ message: String?) {
+        onLaunchFailed?(message ?? "This machine would not start a stream.")
+    }
+
+    func videoContentShown() {
+        onVideo?()
+    }
+
+    // Everything below is a game client's business. A desktop has no
+    // controllers, no rumble and no HDR, and the protocol reports them
+    // whether or not anybody asked.
+    func rumble(_ controllerNumber: UInt16, lowFreqMotor: UInt16, highFreqMotor: UInt16) {}
+    func rumbleTriggers(_ controllerNumber: UInt16, leftTrigger: UInt16, rightTrigger: UInt16) {}
+    func setMotionEventState(_ controllerNumber: UInt16, motionType: UInt8, reportRateHz: UInt16) {}
+    func setControllerLed(_ controllerNumber: UInt16, r: UInt8, g: UInt8, b: UInt8) {}
+    func connectionStatusUpdate(_ status: Int32) {}
+    func setHdrMode(_ enabled: Bool) {}
+}
+
+// -------------------------------------------------------------- controls
+
+extension StreamViewController: StreamControlsDelegate {
+    func controlsDidTapDisconnect(_ controls: StreamControls) {
+        progress.ended(.disconnected)
+        leave()
+    }
+
+    func controls(
+        _ controls: StreamControls, didTap key: StreamInput.Key,
+        modifiers: StreamInput.Modifiers
+    ) {
+        input.tap(key, modifiers: modifiers)
+    }
+}

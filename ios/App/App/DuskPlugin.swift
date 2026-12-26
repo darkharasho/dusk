@@ -332,6 +332,15 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             return why
         case DuskError.undecodable(let what):
             return "Dusk could not read a reply: \(what)"
+        // An OSStatus in front of someone is no better than nothing: it
+        // names a failure they cannot act on. What they can act on is that
+        // the device has to be unlocked.
+        case IdentityStoreError.keychain, IdentityStoreError.malformed:
+            return "Dusk could not reach the Keychain to read this device's identity. "
+                + "Unlock the device and try again."
+        case AccountStoreError.keychain, AccountStoreError.malformed:
+            return "Dusk could not reach the Keychain to read this device's sign-in. "
+                + "Unlock the device and try again."
         default:
             return String(describing: error)
         }

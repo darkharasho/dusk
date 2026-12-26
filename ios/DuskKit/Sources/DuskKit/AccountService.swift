@@ -52,7 +52,7 @@ public actor Account {
         dusk: Dusk = Dusk(),
         store: any AccountStoring = KeychainAccountStore(),
         deviceName: String,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.dusk = dusk
         self.store = store

@@ -118,7 +118,7 @@ function AccountPanel({
       {code && (
         <div className="axi-well axi-stack">
           <p>Enter this code on GitHub to finish signing in.</p>
-          <p className="dusk-pin" aria-label={code.userCode.split("").join(" ")}>
+          <p className="dusk-code" aria-label={code.userCode.split("").join(" ")}>
             {code.userCode}
           </p>
           <div className="axi-row dusk-actions">

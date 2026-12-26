@@ -10,6 +10,7 @@
 		00BBD11EE5F9A257AE882F61 /* PairedHosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9BA91C16912C26BE48E035C /* PairedHosts.swift */; };
 		0F2E6D90E4A276AA439D656B /* HostRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36992E8F8FFA004616044977 /* HostRegistry.swift */; };
 		16898D9B59E427201DB1C1EF /* IdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C070B7D36B0CE4B92C18681 /* IdentityStore.swift */; };
+		1BC49F5D606C043AD95C0AB9 /* AccountService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9BE14861D3832253DAF6C3 /* AccountService.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
@@ -24,8 +25,10 @@
 		83F223838FCB7DA3BAC621C0 /* HostScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1386FA5600EDF1E4439D6D /* HostScreen.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		AE980F64551E66BECEF57BE6 /* DuskPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */; };
+		BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978BD91F0235601CA76A9265 /* AccountStore.swift */; };
 		C59E7F7ABC1B59BB7D13852D /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34613EEEE2C593393966D8E0 /* Pairing.swift */; };
 		C7855446B7B5CDED606094D2 /* HostBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2548E306CE5BE33F26C65E23 /* HostBrowser.swift */; };
+		FAC19CF8AC7443C675F037C2 /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9FBA92B2C2F30973D3FE28 /* Account.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,8 +51,11 @@
 		93A6355C16F0B4875481A8A9 /* Dusk.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Dusk.swift; path = ../DuskKit/Sources/DuskKit/Dusk.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		978BD91F0235601CA76A9265 /* AccountStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AccountStore.swift; path = ../DuskKit/Sources/DuskKit/AccountStore.swift; sourceTree = "<group>"; };
 		CF1386FA5600EDF1E4439D6D /* HostScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostScreen.swift; path = ../DuskKit/Sources/DuskKit/HostScreen.swift; sourceTree = "<group>"; };
 		D9BA91C16912C26BE48E035C /* PairedHosts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairedHosts.swift; path = ../DuskKit/Sources/DuskKit/PairedHosts.swift; sourceTree = "<group>"; };
+		EB9BE14861D3832253DAF6C3 /* AccountService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AccountService.swift; path = ../DuskKit/Sources/DuskKit/AccountService.swift; sourceTree = "<group>"; };
+		EE9FBA92B2C2F30973D3FE28 /* Account.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Account.swift; path = ../DuskKit/Sources/DuskKit/Account.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -112,6 +118,9 @@
 				7C070B7D36B0CE4B92C18681 /* IdentityStore.swift */,
 				D9BA91C16912C26BE48E035C /* PairedHosts.swift */,
 				34613EEEE2C593393966D8E0 /* Pairing.swift */,
+				EE9FBA92B2C2F30973D3FE28 /* Account.swift */,
+				EB9BE14861D3832253DAF6C3 /* AccountService.swift */,
+				978BD91F0235601CA76A9265 /* AccountStore.swift */,
 			);
 			name = DuskKit;
 			sourceTree = SOURCE_ROOT;
@@ -216,6 +225,9 @@
 				C59E7F7ABC1B59BB7D13852D /* Pairing.swift in Sources */,
 				AE980F64551E66BECEF57BE6 /* DuskPlugin.swift in Sources */,
 				7340B93510160D8E9131A99B /* MainViewController.swift in Sources */,
+				FAC19CF8AC7443C675F037C2 /* Account.swift in Sources */,
+				1BC49F5D606C043AD95C0AB9 /* AccountService.swift in Sources */,
+				BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

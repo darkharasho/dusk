@@ -148,6 +148,19 @@ public final class HostRegistry {
     /// The sweep in flight, so the next one queues behind it.
     private var sweepTask: Task<Void, Never>?
 
+    /// Whether the grid is to leave the network alone entirely.
+    ///
+    /// Set while a stream screen is up — connecting and waking included.
+    /// Two reasons, and the second is the one that cost something. A host
+    /// busy with `/launch` stops answering its HTTPS port, so every probe
+    /// underneath a stream comes back `.unknown` and every card goes to
+    /// "Checking" for no reason. And the grid used to read that `.unknown`
+    /// as a reason to pair again, which is how one certificate came to be
+    /// listed five times on a host. ``due(_:attempts:at:)`` no longer does
+    /// that — and there is still nothing for a grid nobody can see to be
+    /// asking a machine that is mid-launch.
+    public private(set) var isSuspended = false
+
     /// When each address was last asked which machine it is, so a host with
     /// no Dusk is not asked again every two seconds for an answer it does
     /// not have.
@@ -359,6 +372,25 @@ public final class HostRegistry {
         }
     }
 
+    /// Stop probing and pairing until ``resume()``.
+    ///
+    /// Not ``stop()``: the browser keeps running, so a machine that appears
+    /// while a stream is up is still on the grid when it comes back.
+    public func suspend() {
+        isSuspended = true
+    }
+
+    /// Start again, and ask every machine once straight away.
+    ///
+    /// The sweep now rather than in five seconds: coming back from a stream
+    /// to a grid of cards saying "Checking" — because every one of them was
+    /// probed while the host was busy — is a grid that reads as broken.
+    public func resume() async {
+        guard isSuspended else { return }
+        isSuspended = false
+        await sweep()
+    }
+
     public func stop() {
         pollTask?.cancel()
         pollTask = nil
@@ -435,7 +467,7 @@ public final class HostRegistry {
     /// probed, no card changes and a pull's spinner sits there. It is
     /// started from here and left to run on its own.
     private func runSweep(force: Bool) async {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !isSuspended else { return }
         await probeAll()
         isSearching = false
         await followTheAccount(force: force)
@@ -614,22 +646,69 @@ public final class HostRegistry {
 
     /// Which of these machines should be paired with now.
     ///
-    /// Pulled out of the sweep so it can be tested: the interesting cases
-    /// are a machine of yours that has not paired — which until the plain
-    /// port was consulted had no id at all, and so was skipped forever —
-    /// and one that has just been tried.
+    /// # What this got wrong, and what it cost
+    ///
+    /// A Windows host ended up listing this phone's one certificate **five
+    /// times**, and Sunshine answers 401 to a certificate that matches more
+    /// than one entry — so the phone was locked out of a machine it had
+    /// paired with perfectly well.
+    ///
+    /// This function is where that came from. It treated every pairing
+    /// state other than `.paired` as a reason to pair, and that includes
+    /// `.unknown`. While a host is busy with `/launch` its HTTPS port
+    /// answers nobody, so the merged probe reports `.unknown` — and the
+    /// grid, still polling underneath the stream, quietly paired again. A
+    /// PIN pairing always *appends* an entry, so every round added one.
+    ///
+    /// Two rules now, and both are about not guessing:
+    ///
+    /// - **Only the host's own `.notPaired`.** `.unknown` is "it did not
+    ///   say", which is what a busy host, a dropped probe and a machine
+    ///   halfway through a restart all look like. None of them is an
+    ///   invitation to pair.
+    /// - **Never automatically with a machine this device has paired with
+    ///   before.** A 401 from one of those may *be* the duplicate problem,
+    ///   and pairing again is the thing that makes it worse. Those wait for
+    ///   somebody to press the button.
+    ///
+    /// The one exception is a certificate the host took and lost, which is
+    /// a real thing hosts do — see ``allowedAutomatically(_:pairedBefore:)``.
     static func due(
         _ machines: [Machine], attempts: [String: PairingAttempt], at now: Date
     ) -> [Machine] {
         machines.filter { machine in
-            guard machine.mine, machine.isOnline, machine.pairing != .paired,
+            guard machine.mine, machine.isOnline,
                 let id = machine.uniqueID, !id.isEmpty
             else { return false }
-            // A host that accepted is only doubted on its own word. "Did not
-            // say" is what a restarting one looks like.
-            if case .done = attempts[id], machine.pairing != .notPaired { return false }
+            // The host's own word, and nothing else.
+            guard machine.pairing == .notPaired else { return false }
+            guard allowedAutomatically(attempts[id], pairedBefore: machine.pairedBefore)
+            else { return false }
             return shouldTry(attempts[id], at: now)
         }
+    }
+
+    /// Whether an automatic pairing may happen with this machine at all.
+    ///
+    /// Separate from ``shouldTry(_:at:)``, which is about *timing*. This is
+    /// about permission, and the two answer different questions: one says
+    /// "not yet", this one says "not without being asked".
+    ///
+    /// The exception is narrow on purpose. A host can take a certificate,
+    /// say it took it, and come back without it — `pairings` records that as
+    /// `.done(byPin: false)` — and the way through is one attempt with a
+    /// PIN. That is allowed exactly once, and only in the run that watched
+    /// the certificate go in: `pairings` lives in memory, so after a
+    /// relaunch there is no such record and the machine waits for the
+    /// button like any other.
+    static func allowedAutomatically(_ attempt: PairingAttempt?, pairedBefore: Bool) -> Bool {
+        if case .done(_, let byPin) = attempt {
+            // One follow-up, by PIN. After that, never again on its own:
+            // each PIN pairing appends an entry, and entries are what the
+            // host chokes on.
+            return !byPin
+        }
+        return !pairedBefore
     }
 
     /// Start pairing with the owner's own machines, without anyone pressing
@@ -640,6 +719,7 @@ public final class HostRegistry {
     /// host end with both failing; any number at once across machines,
     /// because a host that has gone quiet must not hold up the others.
     private func startPairings() {
+        guard !isSuspended else { return }
         for machine in Self.due(machines, attempts: pairings, at: Date()) {
             guard let uniqueID = machine.uniqueID else { continue }
             startPairing(with: machine, uniqueID: uniqueID)
@@ -756,19 +836,71 @@ public final class HostRegistry {
         // host ends with both failing.
         if let running = pairingTasks[uniqueID] { return await running.value }
 
-        // Already done, and the host has simply not come back yet. Ask it
-        // again rather than pair again — the answer may have arrived while
-        // nobody was looking.
-        if case .done = pairings[uniqueID] {
-            await probeOne(machine.address)
-            if machines.first(where: { $0.uniqueID == uniqueID })?.pairing == .paired {
-                return true
-            }
-            if machine.finishing() { return true }
-            // Left as it is, so the attempt below knows a certificate has
-            // already been taken and not kept.
+        // Ask the host before pairing with it, always. The card may be
+        // seconds old — the page polls every two — and a pairing started
+        // against a stale card is how one certificate came to be listed
+        // five times on a Windows host.
+        await probeOne(machine.address)
+        guard let fresh = machines.first(where: { $0.uniqueID == uniqueID }) else { return false }
+
+        switch fresh.pairing {
+        case .paired:
+            // Nothing to do, and doing it anyway would append an entry.
+            return true
+        case .unknown:
+            // It did not say. A host mid-launch, mid-restart, or simply not
+            // answering right now looks exactly like this, and pairing on a
+            // guess is the whole of the bug this guards.
+            note(Self.notAnswering, on: uniqueID)
+            return false
+        case .notPaired:
+            break
         }
-        return await startPairing(with: machine, uniqueID: uniqueID).value
+
+        // A certificate already taken and not yet loaded: the host is
+        // restarting, and the attempt below would be a second one over the
+        // top of it.
+        if case .done = pairings[uniqueID], fresh.finishing() { return true }
+
+        return await startPairing(with: fresh, uniqueID: uniqueID).value
+    }
+
+    /// What to say about a machine that would not answer when asked.
+    static let notAnswering =
+        "This machine is not answering right now. It may be busy starting a stream. "
+        + "Try again in a moment."
+
+    // --------------------------------------------- a pairing with a PIN
+
+    /// Claim a machine for a pairing somebody is doing with a PIN.
+    ///
+    /// Every PIN pairing **appends** an entry to the host's list, and a
+    /// host with the same certificate listed twice answers 401 to it. So
+    /// the one that a person starts has to take the same lock the automatic
+    /// one does, even though it happens outside this type: the card hides
+    /// its button while a pairing runs, but the page polls every two
+    /// seconds and two seconds is long enough to press it.
+    ///
+    /// `false` means one is already in flight and nothing should be sent.
+    public func claimForPinPairing(uniqueID: String?) -> Bool {
+        guard let uniqueID, !uniqueID.isEmpty else { return true }
+        if pairingTasks[uniqueID] != nil { return false }
+        if case .trying = pairings[uniqueID] { return false }
+        pairings[uniqueID] = .trying
+        setPairing(true, on: uniqueID)
+        return true
+    }
+
+    /// Give it back, and record how it went so nothing tries again on its
+    /// own straight afterwards.
+    public func releasePinPairing(uniqueID: String?, paired: Bool) {
+        guard let uniqueID, !uniqueID.isEmpty else { return }
+        pairings[uniqueID] = paired ? .done(at: Date(), byPin: true) : .failed(at: Date())
+        setPairing(false, on: uniqueID)
+        if paired, let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) {
+            machines[i].pairedBefore = true
+            machines[i].acceptedAt = Date()
+        }
     }
 
     /// Forget what was tried, so a sign-in makes the grid try again.

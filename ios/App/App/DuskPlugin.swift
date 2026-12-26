@@ -56,7 +56,9 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// Built on the first `start`, because it needs the identity that
     /// `prepareIdentity` mints or reads.
-    @MainActor private var registry: HostRegistry?
+    // Reached from `DuskPluginStream` too, which suspends it while a
+    // stream is up.
+    @MainActor var registry: HostRegistry?
 
     /// The identity this device pairs and probes with. Read once.
     private var identity: Identity?
@@ -161,7 +163,20 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let dusk = dusk
-        Task {
+        Task { @MainActor in
+            // Every PIN pairing appends an entry to the host's list, and a
+            // host with this device listed twice answers 401 to it. So this
+            // takes the same lock the grid's automatic pairing does — the
+            // card hides its button while one is running, but the page
+            // polls every two seconds and that is long enough to press it.
+            let claimed = registry?.visible.first { $0.address == address }?.uniqueID
+            guard registry?.claimForPinPairing(uniqueID: claimed) ?? true else {
+                call.reject("Dusk is already pairing with this machine.")
+                return
+            }
+            var worked = false
+            defer { registry?.releasePinPairing(uniqueID: claimed, paired: worked) }
+
             do {
                 // Detached, because this blocks until the PIN is typed on
                 // the host — up to two minutes — and the threads worth
@@ -185,6 +200,7 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
                         certPem: paired.serverCertPem,
                         name: host.hostname ?? address)
                 }
+                worked = true
                 call.resolve(["name": host.hostname ?? address])
             } catch {
                 call.reject(describe(error), code(for: error))

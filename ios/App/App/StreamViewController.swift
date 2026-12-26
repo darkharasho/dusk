@@ -79,6 +79,9 @@ final class StreamViewController: UIViewController {
     /// app may be away before it is. See ``SessionGrace`` — and the Windows
     /// host that kept a session and left its monitor off.
     private var grace = SessionGrace()
+    /// Told when this screen has gone, so the grid can start probing
+    /// again. Set by ``DuskPlugin``, which suspended it.
+    var onFinished: (() -> Void)?
     /// Told when something has to be said back on the grid. Set by
     /// ``DuskPlugin``, which is the only thing that can reach the page.
     var onNotice: ((String) -> Void)?
@@ -628,6 +631,7 @@ final class StreamViewController: UIViewController {
         UIApplication.shared.isIdleTimerDisabled = false
         endKeyboard()
         dismiss(animated: true)
+        onFinished?()
     }
 
     private func tearDownConnection() {

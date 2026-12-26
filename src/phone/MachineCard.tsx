@@ -61,10 +61,13 @@ export function MachineCard({
         </p>
       )}
 
-      {/* No button while a pairing is under way or the host is loading one:
-          offering one would invite a second pairing over the top of the
-          first, and two handshakes with one host end with both failing. */}
-      {online && machine.pairing !== "paired" && !machine.isPairing && !machine.finishing && (
+      {/* Only on the host's own "not paired". "Unknown" is what a host
+          busy with a launch, or mid-restart, or simply not answering looks
+          like, and a pairing started on that guess appends an entry to its
+          list — enough of them and the host answers 401 to every one.
+          And no button while a pairing is under way or the host is loading
+          one: that would be a second pairing over the top of the first. */}
+      {online && machine.pairing === "notPaired" && !machine.isPairing && !machine.finishing && (
         <button
           type="button"
           className={`axi-btn${machine.pairedBefore ? " axi-btn--ghost" : " axi-btn--primary"}`}

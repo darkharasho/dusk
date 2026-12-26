@@ -486,6 +486,54 @@ the API is the documented one and the behaviour is simulator-only so far.
   `ControllerSupport`, which is not vendored, and a desktop client is the
   wrong place to start.
 
+## Five certificates, one phone, locked out
+
+The worst bug so far, and worth the whole of its causal chain because not
+one link in it is visible from the device.
+
+A Windows host ended up listing this phone's **one** certificate five
+times. Sunshine answers 401 to a certificate that matches more than one
+entry in its list, so the phone was locked out of a machine it had paired
+with perfectly well — and `/cancel` was refused with the same 401, which is
+how a session came to be left open and a monitor left off.
+
+Where the five came from:
+
+1. Someone opens a stream. The host is busy with `/launch`.
+2. A busy host's HTTPS port answers nobody, so the merged probe comes back
+   with pairing `.unknown` — "it did not say".
+3. `HostRegistry.due` treated **every** state other than `.paired` as a
+   reason to pair, `.unknown` included.
+4. The grid was still polling underneath the stream, so it paired again.
+5. A PIN pairing *appends* an entry. Round and round.
+
+Four changes, each closing one link:
+
+- **Only the host's own `.notPaired` starts an automatic pairing.**
+  `.unknown` is what a busy host, a dropped probe and a machine mid-restart
+  all look like, and none of them is an invitation.
+- **Never automatically with a machine `PairedHosts` already knows.** A 401
+  from one of those may *be* the duplicate problem, and pairing again makes
+  it worse. Those wait for somebody to press the button. The one exception
+  is a certificate the host took and then lost, which real hosts do: one
+  follow-up attempt, with a PIN, and only in the run that watched the
+  certificate go in — `pairings` is in memory, so a relaunch leaves nothing
+  to follow up.
+- **The grid stops entirely while a stream screen is up**, connecting and
+  waking included, and sweeps once on the way back rather than leaving a
+  screenful of cards saying "Checking".
+- **`pairNow` probes before it pairs.** `.paired` stops; `.unknown` says the
+  machine is not answering right now and sends nothing. The card's
+  Pair/Pair again button is only drawn for `.notPaired` for the same
+  reason.
+
+The other way to send two pairings for one machine is a person pressing
+Pair while an automatic one runs — the card hides the button, but the page
+polls every two seconds. `claimForPinPairing` puts the PIN path behind the
+same per-machine lock the automatic one uses. Two rows for one machine
+before they fold take the same lock, and a machine with no `uniqueID` yet
+is not paired with at all.
+
 ## The account on a phone
 
 A phone takes part in the desktop's scheme exactly as it is: it signs its

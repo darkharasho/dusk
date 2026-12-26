@@ -76,6 +76,17 @@ extension DuskPlugin {
             controller.onNotice = { [weak self] text in
                 self?.notifyListeners("duskNotice", data: ["text": text])
             }
+
+            // Nothing from the grid touches the network while this is up.
+            // A host busy with /launch stops answering its HTTPS port, so
+            // every probe underneath a stream comes back "it did not say" —
+            // and the grid used to read that as a reason to pair again,
+            // which is how one certificate came to be listed five times on
+            // a host that then refused all of them.
+            registry?.suspend()
+            controller.onFinished = { [weak self] in
+                Task { @MainActor in await self?.registry?.resume() }
+            }
             presenter.present(controller, animated: true)
             call.resolve()
         }

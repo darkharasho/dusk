@@ -91,6 +91,10 @@ final class StreamViewController: UIViewController {
     /// When this attempt's first launch was asked for, by the clock that
     /// does not move when the system's does.
     private var attemptStartedAt: TimeInterval = 0
+    /// Whether a frame has ever arrived in this screen's life. Decides
+    /// whether leaving has to close a session nobody is using — see
+    /// ``isAnAbandonedLaunch``.
+    private var sawPicture = false
 
     #if DEBUG
         /// Which of the stream's screens to show without a host. See
@@ -449,7 +453,13 @@ final class StreamViewController: UIViewController {
         }
         let callbacks = StreamCallbacks()
         callbacks.onStage = { stage in update { $0.stage(stage) } }
-        callbacks.onVideo = { update { $0.sawVideo() } }
+        callbacks.onVideo = { [weak self] in
+            // Remembered beyond `progress`, which a retry resets: whether
+            // this screen ever showed a picture is what decides whether
+            // leaving closes the session.
+            DispatchQueue.main.async { self?.sawPicture = true }
+            update { $0.sawVideo() }
+        }
         callbacks.onStageFailed = { stage, code in
             update { $0.failed(StreamFailure.fromStageFailed(stage, code: code)) }
         }
@@ -534,17 +544,45 @@ final class StreamViewController: UIViewController {
     ///
     /// The order matters and each step is here for a reason: let go of
     /// anything held *before* the connection closes, or the host keeps a
-    /// button down; tell the host the session is over so it closes rather
-    /// than waiting for a timeout; and only then dismiss.
-    private func leave() {
+    /// button down; close the session on the host where that is what was
+    /// asked for; and only then dismiss.
+    ///
+    /// # Leaving is not ending
+    ///
+    /// By default the host keeps the session running, which is the
+    /// desktop's behaviour and is there for two reasons. Coming back is a
+    /// resume rather than a relaunch, so whatever was on the screen is still
+    /// there. And a session may not be this device's: cancelling one that
+    /// another machine is watching takes their desktop away, which a
+    /// Disconnect button has no business doing.
+    ///
+    /// ``endingSession`` is the tray's End session, which is the control
+    /// that *does* mean it.
+    private func leave(endingSession: Bool = false) {
         guard !hasLeft else { return }
         hasLeft = true
         video.releaseEverything()
         tearDownConnection()
-        tellTheHost()
+        if endingSession || isAnAbandonedLaunch {
+            tellTheHost()
+        }
         UIApplication.shared.isIdleTimerDisabled = false
         endKeyboard()
         dismiss(animated: true)
+    }
+
+    /// Whether leaving has to close the session even though nobody said so.
+    ///
+    /// A session this device *launched* and never saw a picture from is a
+    /// session nobody is using. Left open it makes the host read as busy to
+    /// every machine including this one, over an attempt that failed — so
+    /// the one exception to "leaving is not ending" is a launch that never
+    /// became a stream.
+    ///
+    /// A *resumed* session is excluded on purpose: it was somebody else's
+    /// before it was this device's, and a failed rejoin must not close it.
+    private var isAnAbandonedLaunch: Bool {
+        needsCancel && !sawPicture && session?.resumed != true
     }
 
     private func tearDownConnection() {
@@ -829,6 +867,12 @@ extension StreamViewController: StreamControlsDelegate {
     func controlsDidTapDisconnect(_ controls: StreamControls) {
         progress.ended(.disconnected)
         leave()
+    }
+
+    /// Close the session on the host as well as leaving it.
+    func controlsDidTapEndSession(_ controls: StreamControls) {
+        progress.ended(.disconnected)
+        leave(endingSession: true)
     }
 
     /// Fill the view, or fit inside the display's rounded corners.

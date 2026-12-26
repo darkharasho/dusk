@@ -9,7 +9,11 @@ import UIKit
 /// fills the screen; anything permanent over it is covering something
 /// someone wants to look at. So: one handle, and everything else behind it.
 protocol StreamControlsDelegate: AnyObject {
+    /// Leave the stream. The host keeps the session, so any machine can
+    /// resume it.
     func controlsDidTapDisconnect(_ controls: StreamControls)
+    /// Leave the stream *and* close it on the host.
+    func controlsDidTapEndSession(_ controls: StreamControls)
     func controlsDidToggleFillScreen(_ controls: StreamControls)
     func controls(_ controls: StreamControls, didTap key: StreamInput.Key,
                   modifiers: StreamInput.Modifiers)
@@ -108,8 +112,16 @@ final class StreamControls: UIView {
         tray.translatesAutoresizingMaskIntoConstraints = false
         addSubview(tray)
 
-        let disconnect = DuskButton("Disconnect", kind: .danger)
+        // Two outcomes, two buttons, as on the desktop. Leaving keeps the
+        // session up for any machine to resume — which matters because
+        // another device may be using it — and ending it is the one that
+        // closes it. Only the second is marked dangerous now, because only
+        // the second takes anything away.
+        let disconnect = DuskButton("Disconnect")
         disconnect.addTarget(self, action: #selector(tappedDisconnect), for: .touchUpInside)
+
+        let endSession = DuskButton("End session", kind: .danger)
+        endSession.addTarget(self, action: #selector(tappedEndSession), for: .touchUpInside)
 
         // Two rows, because the keys divide in two: the ones that are held
         // with something else, and the ones that do something on their own.
@@ -140,7 +152,9 @@ final class StreamControls: UIView {
         paintFill()
 
         let stack = UIStackView(
-            arrangedSubviews: [modifiers, keys, row([fill, typing, disconnect])])
+            arrangedSubviews: [
+                modifiers, keys, row([fill, typing]), row([disconnect, endSession]),
+            ])
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -227,6 +241,10 @@ final class StreamControls: UIView {
 
     @objc private func tappedDisconnect() {
         delegate?.controlsDidTapDisconnect(self)
+    }
+
+    @objc private func tappedEndSession() {
+        delegate?.controlsDidTapEndSession(self)
     }
 
     @objc private func tappedKeyboard() {

@@ -28,6 +28,11 @@ public actor Account {
     /// machine which joined the account turns up without a relaunch.
     public static let listMaxAge: TimeInterval = 5 * 60
 
+    /// How soon a read that failed is tried again. Sooner than a good one
+    /// ages, because until it works nothing here is known to be yours and
+    /// nothing pairs; not so soon that being offline is a stream of tries.
+    static let retryListAfter: TimeInterval = 30
+
     private let dusk: Dusk
     private let store: any AccountStoring
     private let deviceName: String
@@ -124,6 +129,7 @@ public actor Account {
                 available: await isAvailable(), user: read.user, machines: read.machines,
                 expired: read.expired, unreadable: nil, machine: read.machine)
         } catch {
+            lastRead = now().addingTimeInterval(Self.retryListAfter - Self.listMaxAge)
             // The list could not be read. The sign-in is still whatever it
             // was, so the screen keeps saying who is signed in — an empty
             // list here would read as "none of these are yours".

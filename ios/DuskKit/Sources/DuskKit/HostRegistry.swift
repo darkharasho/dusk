@@ -102,9 +102,11 @@ public final class HostRegistry {
         case trying
         /// It worked, or the host has already recorded it.
         case done
-        /// The PIN is the way in with this one. Never retried: nothing about
-        /// it changes on a timer.
-        case usePin
+        /// It would not pair without a PIN this time. The card offers the PIN,
+        /// and it is asked again much later: the bridge says the same thing
+        /// for a dropped connection, a host still reading the account's list
+        /// and a host with no Dusk, and the first two pass on their own.
+        case usePin(at: Date)
         /// Something went wrong that might not next time — the host went
         /// away mid-exchange. Tried again once it is this old.
         case failed(at: Date)
@@ -114,6 +116,10 @@ public final class HostRegistry {
     /// alone. Long enough that a host rebooting is not hammered, short
     /// enough that someone watching the grid sees it pair.
     static let retryAfter: TimeInterval = 60
+    /// How long one that asked for a PIN is left alone. Only machines on the
+    /// owner's own account get here, so this is never a stranger's machine
+    /// being pestered, and at this pace it is not a loop either.
+    static let askForPinAgainAfter: TimeInterval = 5 * 60
     /// How long before a machine that would not say which one it is gets
     /// asked again.
     static let askAgainAfter: TimeInterval = 60
@@ -277,7 +283,8 @@ public final class HostRegistry {
         switch attempt {
         case .none: return true
         case .failed(let at): return now.timeIntervalSince(at) >= retryAfter
-        case .trying, .done, .usePin: return false
+        case .usePin(let at): return now.timeIntervalSince(at) >= askForPinAgainAfter
+        case .trying, .done: return false
         }
     }
 
@@ -346,11 +353,7 @@ public final class HostRegistry {
                     machines[i].pairedBefore = true
                 }
             } catch DuskError.usePin {
-                // Nothing went wrong: this machine is not one that pairs
-                // without a PIN. Never asked again — nothing about that
-                // changes on a timer, and asking on every sweep would be a
-                // refusal loop against someone else's machine.
-                pairings[uniqueID] = .usePin
+                pairings[uniqueID] = .usePin(at: Date())
             } catch {
                 pairings[uniqueID] = .failed(at: Date())
             }

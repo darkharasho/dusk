@@ -194,7 +194,7 @@ struct AutoPairingTests {
     func aMachineThatNeedsAPinIsNotAskedAgain() {
         let now = Date()
         #expect(HostRegistry.shouldTry(nil, at: now), "never tried, so try")
-        #expect(!HostRegistry.shouldTry(.usePin, at: now))
+        #expect(!HostRegistry.shouldTry(.usePin(at: now), at: now))
         #expect(!HostRegistry.shouldTry(.done, at: now))
         #expect(!HostRegistry.shouldTry(.trying, at: now))
     }
@@ -212,6 +212,17 @@ struct AutoPairingTests {
         #expect(
             HostRegistry.shouldTry(
                 .failed(at: now), at: now.addingTimeInterval(HostRegistry.retryAfter)))
+    }
+
+    /// "Use the PIN" is also what a dropped connection looks like, so it must
+    /// not strand one of your own machines on the PIN until a relaunch.
+    @Test("A machine that asked for a PIN is tried again much later")
+    func aPinAnswerIsNotForever() {
+        let now = Date()
+        let wait = HostRegistry.askForPinAgainAfter
+        #expect(!HostRegistry.shouldTry(.usePin(at: now), at: now.addingTimeInterval(wait - 1)))
+        #expect(HostRegistry.shouldTry(.usePin(at: now), at: now.addingTimeInterval(wait)))
+        #expect(wait > HostRegistry.retryAfter)
     }
 
     /// Which cards are yours is decided from the account's list on every

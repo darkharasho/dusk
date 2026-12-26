@@ -316,9 +316,26 @@ pub unsafe extern "C" fn dusk_account_finish(
                     "Dusk signed in but could not keep the sign-in.",
                 )),
             },
-            Err(err) => reply_out(Reply::<SignedInOut>::err(err)),
+            // The last step only reads the list back. By then this device is
+            // on it and the sign-in is written, so failing here would drop
+            // the one copy of the key just published: the next try would
+            // mint another and leave this entry orphaned beside it.
+            Err(err) => match kept_sign_in(&session, &written).await {
+                Some(signed_in) => reply_out(Reply::ok(signed_in)),
+                None => reply_out(Reply::<SignedInOut>::err(err)),
+            },
         }
     })
+}
+
+/// The sign-in a call wrote, if it wrote one before it failed.
+async fn kept_sign_in(
+    session: &AccountSession,
+    written: &Arc<Mutex<Option<Option<String>>>>,
+) -> Option<SignedInOut> {
+    let stored = kept(written).flatten()?;
+    let user = session.view().await.user?;
+    Some(SignedInOut { stored, user })
 }
 
 /// Read the account's machine list.
@@ -552,6 +569,20 @@ mod tests {
         let json = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
         unsafe { crate::dusk_string_free(ptr) };
         serde_json::from_str(&json).expect("a reply is JSON")
+    }
+
+    #[test]
+    fn a_sign_in_that_was_written_survives_a_failure_after_it() {
+        // Publishing worked and reading the list back did not. Dropping the
+        // sign-in there would orphan the entry just published.
+        let blob = a_stored_sign_in();
+        let (signed_in, written) = session(Some(&blob));
+        runtime().block_on(async {
+            assert!(kept_sign_in(&signed_in, &written).await.is_none());
+            *written.lock().unwrap() = Some(Some(blob.clone()));
+            let kept = kept_sign_in(&signed_in, &written).await.expect("kept");
+            assert_eq!(kept.stored, blob);
+        });
     }
 
     /// A stored blob for a signed-in device, in the shape the keystore

@@ -34,6 +34,23 @@ public struct Machine: Identifiable, Sendable, Equatable {
     /// it; this is what the device remembers, which is a different claim.
     public var pairedBefore: Bool = false
 
+    /// This machine's id on its own account, once it has been asked.
+    ///
+    /// The join between the account's machine list, which is keyed by id,
+    /// and what is advertising on this network. A name will not join them: a
+    /// Mac can be one thing on the account and another over Bonjour.
+    public var machineID: String?
+    /// On the owner's account, so it pairs with no PIN.
+    ///
+    /// Decided again from the list on every sweep rather than kept from the
+    /// one answer: at launch a machine can say who it is before the list has
+    /// been read, and a machine filed under "other" because of that timing
+    /// would stay there until the app was relaunched.
+    public var mine: Bool = false
+    /// A pairing with no PIN is under way. Quiet by design — nobody has to
+    /// do anything, and the card says so rather than offering a button.
+    public var isPairing: Bool = false
+
     public enum Reachability: Sendable, Equatable {
         case online(rttMs: UInt32)
         case offline(why: String)
@@ -68,22 +85,67 @@ public final class HostRegistry {
     private let browser: HostBrowser
     private let identity: Identity?
     private let known: PairedHosts?
+    private let account: Account?
     private var pollTask: Task<Void, Never>?
+
+    /// When each address was last asked which machine it is, so a host with
+    /// no Dusk is not asked again every two seconds for an answer it does
+    /// not have.
+    private var askedWhoTheyAre: [String: Date] = [:]
+    /// How a pairing with no PIN went, by machine, so one that will not
+    /// happen is not attempted on every sweep. The whole point of pairing
+    /// without a PIN is that nobody notices; a loop of refusals against a
+    /// machine on someone else's account is the opposite.
+    private var pairings: [String: PairingAttempt] = [:]
+
+    enum PairingAttempt: Equatable {
+        case trying
+        /// It worked, or the host has already recorded it.
+        case done
+        /// The PIN is the way in with this one. Never retried: nothing about
+        /// it changes on a timer.
+        case usePin
+        /// Something went wrong that might not next time — the host went
+        /// away mid-exchange. Tried again once it is this old.
+        case failed(at: Date)
+    }
+
+    /// How long a pairing that failed for a reason that may pass is left
+    /// alone. Long enough that a host rebooting is not hammered, short
+    /// enough that someone watching the grid sees it pair.
+    static let retryAfter: TimeInterval = 60
+    /// How long before a machine that would not say which one it is gets
+    /// asked again.
+    static let askAgainAfter: TimeInterval = 60
 
     /// `identity` nil means plain probes only: hosts will report their
     /// pairing as `.unknown`, because Sunshine tells everyone the same thing
     /// over plain HTTP.
+    /// `account` nil means every pairing needs a PIN, which is what a
+    /// device that is not signed in gets.
     public init(
         dusk: Dusk = Dusk(),
         browser: HostBrowser = HostBrowser(),
         identity: Identity?,
-        known: PairedHosts? = nil
+        known: PairedHosts? = nil,
+        account: Account? = nil
     ) {
         self.dusk = dusk
         self.browser = browser
         self.identity = identity
         self.known = known
+        self.account = account
     }
+
+    /// The owner's machines, and then everything else on this network.
+    ///
+    /// Two lists rather than one flag, because that is how they are shown:
+    /// yours first, and the rest under a heading of their own. Grouping only
+    /// once something is known to be yours — signed out, or before the list
+    /// has been read, Dusk cannot tell whose is whose, and a "Your machines"
+    /// heading over an empty list with your machines below it would be a lie.
+    public var mine: [Machine] { machines.filter(\.mine) }
+    public var others: [Machine] { machines.filter { !$0.mine } }
 
     /// Browse, and keep probing whatever is found until cancelled.
     public func start(every interval: Duration = .seconds(5)) {
@@ -137,8 +199,176 @@ public final class HostRegistry {
         while !Task.isCancelled {
             await probeAll()
             isSearching = false
+            await followTheAccount()
+            await askWhoTheyAre()
+            await pairWithYourOwn()
             try? await Task.sleep(for: interval)
         }
+    }
+
+    // ------------------------------------------------------------ the account
+
+    /// Take the account's machine list into the grid.
+    ///
+    /// Two things come of it: the addresses a machine published, which is
+    /// how one reached over a VPN is found at all, and which cards are
+    /// yours. The read itself is rate-limited inside ``Account``, so this
+    /// can be called on every sweep.
+    private func followTheAccount() async {
+        guard let account else { return }
+        let state = await account.refresh()
+        guard state.isSignedIn else {
+            // Signed out, nothing is claimed as yours. Not the same as a
+            // list that has not been read yet, which leaves them as they are.
+            for i in machines.indices { machines[i].mine = false }
+            return
+        }
+        let ids = Set(state.machines.map(\.id))
+        guard !ids.isEmpty else { return }
+        claim(onAccount: ids)
+        // Where your machines said they answer. Discovery is preferred — the
+        // LAN path is the faster one when both work — so these are only
+        // ever added, never put in front.
+        for entry in state.machines where !entry.client && !entry.thisMachine {
+            for address in entry.addresses {
+                add(address: address, name: entry.name)
+            }
+        }
+    }
+
+    /// Mark the cards whose machine is on the account.
+    ///
+    /// Internal so a test can drive it with a list: the alternative is a
+    /// fake GitHub for what is a set lookup per card.
+    ///
+    /// Only machines that have actually answered are touched. No id is
+    /// "never said", which is not the same as "said it is not yours" — a
+    /// card is left where it is until the machine can be asked.
+    func claim(onAccount ids: Set<String>) {
+        for i in machines.indices {
+            if let machine = machines[i].machineID {
+                machines[i].mine = ids.contains(machine)
+            }
+        }
+    }
+
+    /// Record what a machine answered when asked which one it is.
+    ///
+    /// Kept even when it says it has no account: "asked and has none" is a
+    /// different state from "never answered", and only the first is a
+    /// settled answer about whether the machine is yours.
+    func said(machine: String?, at address: String, onAccount ids: Set<String> = []) {
+        guard let i = index(of: address) else { return }
+        machines[i].machineID = machine
+        machines[i].mine = machine.map(ids.contains) ?? false
+    }
+
+    private func index(of address: String) -> Int? {
+        machines.firstIndex { $0.address == address }
+    }
+
+    /// Whether a pairing with no PIN should be attempted, given how the last
+    /// one went.
+    ///
+    /// A static rule rather than an inline condition because it is the rule
+    /// that keeps a refusal from becoming a loop, and that is worth a test
+    /// of its own rather than one that needs a host to refuse something.
+    static func shouldTry(_ attempt: PairingAttempt?, at now: Date) -> Bool {
+        switch attempt {
+        case .none: return true
+        case .failed(let at): return now.timeIntervalSince(at) >= retryAfter
+        case .trying, .done, .usePin: return false
+        }
+    }
+
+    /// Ask each machine which one it is, so the account's list can be
+    /// matched against it.
+    ///
+    /// Only machines that answered a probe, only those with no id yet, and
+    /// not more often than ``askAgainAfter`` — a host with no Dusk never
+    /// answers this, and asking it every two seconds would spend the whole
+    /// sweep waiting for a timeout.
+    private func askWhoTheyAre() async {
+        let due = machines.filter { machine in
+            guard machine.isOnline, machine.machineID == nil else { return false }
+            guard let asked = askedWhoTheyAre[machine.address] else { return true }
+            return Date().timeIntervalSince(asked) >= Self.askAgainAfter
+        }
+        guard !due.isEmpty else { return }
+        let ids = await account?.machineIDs() ?? []
+
+        await withTaskGroup(of: (String, MachineIdentity?).self) { group in
+            for machine in due {
+                askedWhoTheyAre[machine.address] = Date()
+                group.addTask { [dusk, address = machine.address] in
+                    (address, try? await dusk.identify(address))
+                }
+            }
+            for await (address, identity) in group {
+                guard let identity else { continue }
+                said(machine: identity.machine, at: address, onAccount: ids)
+                // What it calls itself beats what Bonjour advertised, which
+                // is frequently stale.
+                if !identity.name.isEmpty, let i = index(of: address) {
+                    machines[i].name = identity.name
+                }
+            }
+        }
+    }
+
+    /// Pair with the owner's own machines, without anyone pressing anything.
+    ///
+    /// Only machines known to be yours, only ones that answered, and each
+    /// attempted once — see ``PairingAttempt``.
+    private func pairWithYourOwn() async {
+        guard let account, let identity else { return }
+        let due = machines.filter { machine in
+            guard machine.mine, machine.isOnline, machine.pairing != .paired,
+                let id = machine.uniqueID, !id.isEmpty
+            else { return false }
+
+            return Self.shouldTry(pairings[id], at: Date())
+        }
+
+        for machine in due {
+            guard let uniqueID = machine.uniqueID else { continue }
+            pairings[uniqueID] = .trying
+            setPairing(true, on: uniqueID)
+            do {
+                let paired = try await account.pair(
+                    address: machine.address, hostUniqueID: uniqueID, identity: identity)
+                // Recorded under the id the host filed it under, which is the
+                // one it answers TLS probes about.
+                try? known?.remember(
+                    uniqueID: paired.uniqueID, certPem: paired.serverCertPem, name: machine.name)
+                pairings[uniqueID] = .done
+                if let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) {
+                    machines[i].pairedBefore = true
+                }
+            } catch DuskError.usePin {
+                // Nothing went wrong: this machine is not one that pairs
+                // without a PIN. Never asked again — nothing about that
+                // changes on a timer, and asking on every sweep would be a
+                // refusal loop against someone else's machine.
+                pairings[uniqueID] = .usePin
+            } catch {
+                pairings[uniqueID] = .failed(at: Date())
+            }
+            setPairing(false, on: uniqueID)
+        }
+    }
+
+    private func setPairing(_ pairing: Bool, on uniqueID: String) {
+        guard let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) else { return }
+        machines[i].isPairing = pairing
+    }
+
+    /// Forget what was tried, so a sign-in makes the grid try again.
+    ///
+    /// Signing in is exactly the change that makes a machine which needed a
+    /// PIN a moment ago pair without one.
+    public func forgetPairingAttempts() {
+        pairings.removeAll()
     }
 
     private func probeAll() async {

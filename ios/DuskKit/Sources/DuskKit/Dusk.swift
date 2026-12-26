@@ -120,6 +120,11 @@ public enum DuskError: Error, Equatable {
     /// which is why it is a case of its own rather than a string to read:
     /// matching on the wording would break the next time it improves.
     case wrongPin
+    /// Nothing went wrong: this host is not one this device can pair with
+    /// silently, so the PIN is the way in. A case of its own because it is
+    /// not a failure to report — showing it as one would put an error in
+    /// front of someone whose pairing is about to work.
+    case usePin(String)
     case undecodable(String)
 }
 
@@ -203,6 +208,9 @@ public actor Dusk {
             // kind is an ordinary one and is reported as it was described.
             if reply.kind == "wrongPin" {
                 throw DuskError.wrongPin
+            }
+            if reply.kind == "usePin" {
+                throw DuskError.usePin(reply.error ?? "That machine would not pair without a PIN.")
             }
             throw DuskError.failed(reply.error ?? "Dusk failed without saying why.")
         }

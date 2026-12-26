@@ -1,5 +1,31 @@
 # Release Notes
 
+Version v0.3.76 — December 26, 2026
+
+Pairing the same device twice no longer locks it out, and a Mac that freezes
+as you connect recovers sooner.
+
+## Changes
+
+- **Pairing again no longer locks a device out.** Each PIN pairing added
+  another copy of the device to the host's list, and a host with two copies
+  refuses the device. Dusk now keeps one, and clears up a machine that already
+  has extras.
+- **A new pairing survives hosting restarting.** Dusk checks the list after a
+  restart and puts back a machine that went missing from it.
+- **A Mac that freezes as you connect recovers in about 25 seconds.** It used
+  to take more than a minute. Dusk also gives a sleeping screen a moment to
+  wake before the stream starts.
+- **Virtual screen sizes for iPhones and iPads on Windows.** If the virtual
+  screen is already on, turn it off and on again to get them. 3000x2000 is no
+  longer listed and streams at 2880x1920.
+- **Linux on KDE Wayland can give a stream a screen of its own**, at the size
+  of the device you are watching on, without changing your monitors. It needs
+  the vkms or evdi kernel module, and is part of the same setting under
+  Hosting.
+
+Update the machines you stream from: these changes are all on that side.
+
 Version v0.3.75 — December 25, 2026
 
 Leaving a stream ends the session on the other machine.

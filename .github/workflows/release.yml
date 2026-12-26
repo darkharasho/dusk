@@ -252,7 +252,12 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: npm run tauri build -- --target universal-apple-darwin --bundles app
+        # Tauri names the certificate's owner as it finds it. That is a
+        # person's real name, and this log is public, so the line is dropped.
+        run: |
+          set -euo pipefail
+          npm run tauri build -- --target universal-apple-darwin --bundles app 2>&1 \
+            | sed -E '/with organization|Developer ID Application:/d'
 
       # Insert, sign inside out, re-sign the app, notarize it, build the
       # image. See the note at the top of the script for why none of this can

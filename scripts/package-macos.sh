@@ -227,7 +227,16 @@ staging="$(mktemp -d)"
 ditto "$app" "$staging/$(basename "$app")"
 # The drag-to-install affordance people expect from a .dmg.
 ln -s /Applications "$staging/Applications"
-hdiutil create -volname "$name" -srcfolder "$staging" -ov -format UDZO "$dmg" >/dev/null
+# Tried more than once: hdiutil fails now and then with "Resource busy" while
+# the system is still looking at the files just copied, which cost a release
+# after its app had already been notarized.
+for try in 1 2 3 4 5; do
+  if hdiutil create -volname "$name" -srcfolder "$staging" -ov -format UDZO "$dmg" >/dev/null; then
+    break
+  fi
+  [ "$try" -lt 5 ] || { echo "could not build $dmg" >&2; exit 1; }
+  sleep $((try * 5))
+done
 rm -rf "$staging"
 
 sign "$dmg"

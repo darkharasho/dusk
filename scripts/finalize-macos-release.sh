@@ -73,7 +73,9 @@ echo
 echo "==> Verifying the signature"
 codesign --verify --deep --strict --verbose=2 "$app"
 echo
-codesign --display --verbose=4 "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Identifier|Format)='
+# Without the owner's own line, which is a person's name in a public log.
+codesign --display --verbose=4 "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Identifier|Format)=' \
+  | grep -v '^Authority=Developer ID Application:'
 
 echo
 echo "==> Gatekeeper assessment"

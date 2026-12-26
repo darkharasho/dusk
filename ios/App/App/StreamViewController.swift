@@ -291,7 +291,7 @@ final class StreamViewController: UIViewController {
                 let answered = screen.map { ($0.width, $0.height) } ?? (1920, 1080)
                 let settings = StreamSettings.forStream(
                     size: answered,
-                    network: .seen(rttMs: machine.rttMs, throughTunnel: false),
+                    network: .seen(address: machine.address, rttMs: machine.rttMs),
                     videoFormats: StreamSettings.formats(forAnswered: answered, hostOS: hostOS))
                 self.settings = settings
 

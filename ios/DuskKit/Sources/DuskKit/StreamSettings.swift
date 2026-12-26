@@ -41,15 +41,13 @@ public struct StreamSettings: Sendable, Equatable {
         /// and occasionally a phone's cellular connection.
         case remote
 
-        /// Which one a probe's round trip and the route look like.
+        /// Which one the address a host is reached at looks like.
         ///
-        /// A tunnel is remote whatever its latency: a VPN hop over the same
-        /// Wi-Fi is fast and still has a router in the middle re-framing
-        /// every packet. Beyond that, 15 ms is the line — a LAN is 0–3 ms,
-        /// and anything above this is either a long way away or congested,
-        /// and in both cases 80 Mbps is a mistake.
-        public static func seen(rttMs: UInt32, throughTunnel: Bool) -> Network {
-            if throughTunnel || rttMs > 15 { .remote } else { .local }
+        /// See ``HostAddress`` for the classification and
+        /// ``seen(address:rttMs:)`` for why it is the address rather than
+        /// the round trip that decides.
+        public static func seen(address: String, rttMs: UInt32) -> Network {
+            HostAddress(address).network(rttMs: rttMs)
         }
     }
 

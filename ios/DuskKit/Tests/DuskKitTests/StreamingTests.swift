@@ -65,13 +65,17 @@ struct StreamingTests {
         #expect(StreamSettings.bitrate(width: 0, height: 0, fps: 60, network: .local) == 10_000)
     }
 
-    @Test("A tunnel is remote however fast it is")
-    func aTunnelIsRemote() {
-        // A VPN hop over the same Wi-Fi is fast and still has a router in
-        // the middle re-framing every packet.
-        #expect(StreamSettings.Network.seen(rttMs: 1, throughTunnel: true) == .remote)
-        #expect(StreamSettings.Network.seen(rttMs: 1, throughTunnel: false) == .local)
-        #expect(StreamSettings.Network.seen(rttMs: 90, throughTunnel: false) == .remote)
+    @Test("A host on this network keeps a LAN's bitrate however slowly it answered")
+    func theAddressDecidesNotTheHandshake() {
+        // The bug this replaced: `rttMs` times a whole HTTPS request with a
+        // fresh TLS handshake over Wi-Fi, so 90 ms is an ordinary LAN
+        // reading and every host on the network was capped at 15 Mbps.
+        #expect(StreamSettings.Network.seen(address: "192.168.1.50", rttMs: 90) == .local)
+        #expect(StreamSettings.Network.seen(address: "10.0.0.4", rttMs: 2) == .local)
+        // A tunnel is remote however fast it is.
+        #expect(StreamSettings.Network.seen(address: "100.84.3.9", rttMs: 1) == .remote)
+        // And a link that really is slow is still remote.
+        #expect(StreamSettings.Network.seen(address: "192.168.1.50", rttMs: 400) == .remote)
     }
 
     // ------------------------------------------------------- the request

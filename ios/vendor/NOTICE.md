@@ -109,11 +109,19 @@ header now imports what it uses. `Connection.m` and
    `addressPortStringToAddress` is dropped: Dusk resolves a host to a bare
    address before anything is probed and carries the port separately, so
    there was nothing for it to strip.
-3. **Stopping and restarting is safe.** The renderer and callbacks are
+3. **`terminateThen:` was added**, next to `terminate`, which now calls
+   it. `LiStopConnection()` runs on a queue of its own, so `terminate`
+   returns long before the client has let go. Dusk sends the host a
+   `/cancel` on the way out of a session it started, and a cancel that
+   overtakes the stop reaches a host that still has a client attached to
+   the session it is being asked to close — which is one way a host comes
+   to answer a cancel with a refusal. Four lines; `terminate` behaves
+   exactly as it did.
+4. **Stopping and restarting is safe.** The renderer and callbacks are
    installed in `main` under the lock rather than in `init`, a cancelled
    operation does not connect, the audio backpressure wait has a limit, and a
    device with no audio to give streams without sound.
-4. `AVFoundation` and `CFNetwork` are imported explicitly, having arrived
+5. `AVFoundation` and `CFNetwork` are imported explicitly, having arrived
    through SDL's headers and the prefix header respectively.
 
 **`VideoDecoderRenderer.m`**

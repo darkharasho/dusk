@@ -386,6 +386,16 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
 
 -(void) terminate
 {
+    [self terminateThen:nil];
+}
+
+// DUSK: the same, with a way to know when it has actually happened.
+// Upstream never needed one; Dusk sends the host a /cancel on the way out,
+// and a cancel that overtakes LiStopConnection() arrives at a host that
+// still has a client attached to the session it is being asked to close.
+// The block runs on the queue below, not the caller's.
+-(void) terminateThen:(void (^)(void))done
+{
     // Interrupt any action blocking LiStartConnection(). This is
     // thread-safe and done outside initLock on purpose, since we
     // won't be able to acquire it if LiStartConnection is in
@@ -399,6 +409,9 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
         [initLock lock];
         LiStopConnection();
         [initLock unlock];
+        if (done != nil) {
+            done();
+        }
     });
 }
 

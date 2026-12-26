@@ -69,6 +69,13 @@ extension DuskPlugin {
                 address: address, name: name, rttMs: rttMs, serverCertPem: serverCert ?? nil)
             let controller = StreamViewController(
                 machine: machine, dusk: Dusk(), identity: identity)
+            // Closing a session on the host can outlast the screen that
+            // asked for it, and if it fails there is nowhere else left to
+            // say so. The grid is behind this view and is where the person
+            // ends up.
+            controller.onNotice = { [weak self] text in
+                self?.notifyListeners("duskNotice", data: ["text": text])
+            }
             presenter.present(controller, animated: true)
             call.resolve()
         }

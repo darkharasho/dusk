@@ -30,6 +30,10 @@ typedef struct {
 
 -(id) initWithConfig:(StreamConfiguration*)config renderer:(VideoDecoderRenderer*)myRenderer connectionCallbacks:(id<ConnectionCallbacks>)callbacks;
 -(void) terminate;
+// DUSK: terminate, with a way to know when the stop has finished. See the
+// implementation: a /cancel that overtakes LiStopConnection() reaches a host
+// that still has a client attached.
+-(void) terminateThen:(void (^)(void))done;
 -(void) main;
 -(BOOL) getVideoStats:(video_stats_t*)stats;
 -(NSString*) getActiveCodecName;

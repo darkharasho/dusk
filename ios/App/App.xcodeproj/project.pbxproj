@@ -39,6 +39,7 @@
 		5084CE40D748E687D50AC7AE /* Logger.m in Sources */ = {isa = PBXBuildFile; fileRef = BCFD9DC290CC97E5CC406D0B /* Logger.m */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		55CE049D7BFD929A18A25E68 /* list.c in Sources */ = {isa = PBXBuildFile; fileRef = BF7F0299D6E5A35DBC11CDDB /* list.c */; };
+		567A02B2E5381E0FA78AF89B /* SessionCloser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 561F9576652CAF39820ABD65 /* SessionCloser.swift */; };
 		56F4CF4E1C3D5735EF50BC0F /* SdpGenerator.c in Sources */ = {isa = PBXBuildFile; fileRef = 5D844937997E3EBF50F44836 /* SdpGenerator.c */; };
 		5AE22A14E67BD6BAD415F5CA /* StreamState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A36B191C43677483430B2C7 /* StreamState.swift */; };
 		5AE873A16C0A30AD9D8A9195 /* DuskFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6D267EC489F00036E28B002E /* DuskFFI.xcframework */; };
@@ -138,6 +139,7 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+		561F9576652CAF39820ABD65 /* SessionCloser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SessionCloser.swift; sourceTree = "<group>"; };
 		5C225926A191DA509B8671AE /* VideoFormats.c */ = {isa = PBXFileReference; includeInIndex = 1; name = VideoFormats.c; path = "../vendor/moonlight-common-c/src/VideoFormats.c"; sourceTree = "<group>"; };
 		5D844937997E3EBF50F44836 /* SdpGenerator.c */ = {isa = PBXFileReference; includeInIndex = 1; name = SdpGenerator.c; path = "../vendor/moonlight-common-c/src/SdpGenerator.c"; sourceTree = "<group>"; };
 		5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamInputUITests.swift; path = AppUITests/StreamInputUITests.swift; sourceTree = "<group>"; };
@@ -319,6 +321,7 @@
 				D7B4B98082D271F96926BEE3 /* StreamStatusView.swift */,
 				B4F80C2CFA152B869631654E /* StreamVideoView.swift */,
 				ADB6B97C8274C81914846BE6 /* StreamViewController.swift */,
+				561F9576652CAF39820ABD65 /* SessionCloser.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -556,6 +559,7 @@
 				2F0AECC022D0F9028F490AC2 /* HostAddress.swift in Sources */,
 				7E3F38525191DF7479D687DA /* StreamDetails.swift in Sources */,
 				74A15B754EB9C034B570C452 /* SessionHold.swift in Sources */,
+				567A02B2E5381E0FA78AF89B /* SessionCloser.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

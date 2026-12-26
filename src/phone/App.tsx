@@ -41,6 +41,10 @@ export function App() {
   const [section, setSection] = useState<SettingsSection>("account");
   const [account, setAccount] = useState<AccountView | null>(null);
   const [prompted, setPrompted] = useState(true);
+  /// Something the native side has to say after a stream closed — a
+  /// session a machine may still be holding open. Shown here because by
+  /// then the stream screen is gone and this is where the person is.
+  const [notice, setNotice] = useState<string | null>(null);
 
   const readAccount = useCallback(async () => {
     try {
@@ -163,6 +167,23 @@ export function App() {
   useEffect(() => {
     let stop: (() => void) | undefined;
     let cancelled = false;
+    void Dusk.addListener("duskNotice", ({ text }) => {
+      setNotice(text);
+      setTab("machines");
+    }).then((handle) => {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      if (cancelled) void handle.remove();
+      else stop = () => void handle.remove();
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
     void Dusk.addListener("duskTab", ({ tab }) => setTab(tab as Tab)).then((handle) => {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (cancelled) void handle.remove();
@@ -206,6 +227,26 @@ export function App() {
                 !
               </span>
               <p>{failure}</p>
+            </div>
+          )}
+
+          {/* A stream that could not be closed on its host. Dismissible,
+              because there is nothing the page can do about it and the
+              sentence says what the person can. */}
+          {notice && (
+            <div className="axi-notice axi-notice--danger dusk-notice" role="alert">
+              <div className="axi-stack">
+                <p>{notice}</p>
+                <div className="axi-row dusk-actions">
+                  <button
+                    type="button"
+                    className="axi-btn axi-btn--sm axi-btn--ghost"
+                    onClick={() => setNotice(null)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

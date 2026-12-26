@@ -99,9 +99,9 @@ measured saving rather than a preference:
    both have ordinary Rust tests.
 3. Hand the RTSP session URL, the `appversion` and the session's input key to
    `LiStartConnection`.
-4. On the way out: let go of anything held and stop the connection. `GET
-   /cancel` only when somebody asked for it — see "Leaving a stream is not
-   ending it".
+4. On the way out: let go of anything held and stop the connection, then
+   `GET /cancel` if this device is the reason the session exists — see "A
+   session a client starts is a client's to close".
 
 The Desktop app's id is read from the host's own app list, because Sunshine
 numbers it differently on every machine.
@@ -219,6 +219,10 @@ Said plainly, because everything above reads as though it works:
   back in front of one. In particular nothing has confirmed that 150
   seconds is enough, or that `hostScreen` before every try really does keep
   the display from going back to sleep.
+- **No cancel has been proved to arrive.** The reply parsing has tests, the
+  retrying and the background task do not — nothing here has watched a
+  Windows host go back to `SERVER_FREE`, and nothing has watched the
+  20-second rule fire on a real device.
 - **Whether the audio start was ever the cause is unknown.** It could
   block, it no longer can, and that is the whole of the claim. The Details
   panel is there so the next session answers it rather than another
@@ -263,20 +267,67 @@ that way: `sops` is the flag it checks before it will **resize the display it
 is capturing**, which is the whole of what this client wants from a host. It
 is sent as 1 now.
 
-### Leaving a stream is not ending it
+### A session a client starts is a client's to close
 
-The desktop has had two outcomes for a while — Disconnect leaves the host's
-session running so any machine can resume it, End session closes it — and
-the phone sent `/cancel` on every exit. That also takes the desktop away
-from another device watching the same session, which a Disconnect button has
-no business doing. The tray now has both, and only End session is marked
-dangerous, because only it takes something away.
+The failure, in full, because none of it is obvious from the phone: a phone
+opened a desktop on a Windows host, streamed, and left. The host kept the
+session — `SERVER_BUSY` — and *because the session was still open* Sunshine
+never restored the displays it had changed for it. The machine's real
+monitor stayed off, leaving only the virtual screen. This is not a tidiness
+problem.
 
-One exception, and it is the one that stops the fix becoming a new bug: a
-session this device *launched* and never saw a picture from is cancelled on
-the way out. Left open it makes the host read as busy to everybody, over an
-attempt that failed. A *resumed* session is never cancelled that way — it
-was somebody else's first.
+So the rule is **a session this device started must not be left behind**,
+and its opposite is equally true: a session this device merely joined was
+somebody else's first, and closing that takes their desktop away.
+`DuskKit.SessionHold` is where the two live.
+
+- **The first reply decides.** A launch is ours, a resume is somebody
+  else's — and every reconnect after it keeps that first answer. Try again,
+  coming back from the background, and the retries that wait out a sleeping
+  Mac all *resume* the session this device just made, and reading each
+  answer afresh is exactly how a session we started comes to look like one
+  we joined.
+- **A launch that timed out counts as ours.** The macOS hang is a reply
+  that never comes rather than a request that never arrives, so it may well
+  have created a session. One pointless `/cancel` is a far cheaper mistake
+  than a monitor left off.
+- **Disconnect closes a session we started** and leaves one we joined
+  running. **End session** appears in the tray only in the second case,
+  because in the first Disconnect already does it and two controls doing
+  one thing is a control nobody trusts.
+
+### Making a cancel actually arrive
+
+It used to be a detached task with `try?` in front of it, started as the
+screen was dismissed. Every part of that was wrong:
+
+- **It was dropped on the way out.** Nothing held the app awake, so a
+  cancel begun as the app was backgrounded never finished. There is a
+  `UIBackgroundTask` around it now.
+- **One attempt.** A cancel that arrives while the host is still tearing
+  the stream down is refused. Three tries, 1.5 seconds apart.
+- **Nobody read the answer.** `dusk_core::launch::cancel` discarded the
+  reply; it reads `status_code` *and* `<cancel>` now, because a host that
+  took the request and closed nothing answers 200 with `<cancel>0</cancel>`.
+- **It could overtake the client's own shutdown.** `Connection.terminate`
+  dispatches `LiStopConnection()` to another queue and returns, so a cancel
+  sent the instant the view was dismissed reached a host that still had a
+  client attached. The vendored `terminateThen:` says when the stop has
+  really happened, and the cancel waits for it — up to three seconds.
+
+**Going away** keeps today's quick rejoin for a short absence: the session
+staying open is what makes coming straight back a resume rather than a
+relaunch. Past `SessionHold.patience` — 20 seconds — or the moment iOS says
+the background time is nearly up, a session this device started is closed
+instead. iOS gives roughly 30 seconds, so the decision has to be well
+inside it. Coming back after that starts a fresh session, which is right:
+there is nothing over there to resume. `applicationWillTerminate` makes a
+blocking best effort, because a detached task started there dies with the
+process.
+
+If a cancel ultimately fails the stream screen is long gone, so the grid is
+told: one sentence naming the machine, saying it may still have a session
+open and what to do about it.
 
 ### A bitrate decided by one TLS handshake
 

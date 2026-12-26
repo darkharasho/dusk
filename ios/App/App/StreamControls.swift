@@ -42,6 +42,13 @@ final class StreamControls: UIView {
     private var trayVisible = false
     private var metaButton: DuskButton?
     private var fillButton: DuskButton?
+    private var endSessionButton: DuskButton?
+
+    /// Whether the tray offers to close the session on the host as well as
+    /// leaving it. Set by the view controller; see ``SessionHold``.
+    var offersEndSession: Bool = false {
+        didSet { endSessionButton?.isHidden = !offersEndSession }
+    }
     private let scroll = UIScrollView()
     private let detail = UILabel()
     /// Holds the keys and the Details panel, one way up or the other. See
@@ -158,8 +165,14 @@ final class StreamControls: UIView {
         let disconnect = DuskButton("Disconnect")
         disconnect.addTarget(self, action: #selector(tappedDisconnect), for: .touchUpInside)
 
+        // Shown only for a session this device *joined*, where Disconnect
+        // leaves it running for whoever was already watching it. On a
+        // session this device started, Disconnect closes it and a second
+        // button that also closes it is two controls doing one thing.
         let endSession = DuskButton("End session", kind: .danger)
         endSession.addTarget(self, action: #selector(tappedEndSession), for: .touchUpInside)
+        endSessionButton = endSession
+        endSession.isHidden = !offersEndSession
 
         // Two rows, because the keys divide in two: the ones that are held
         // with something else, and the ones that do something on their own.

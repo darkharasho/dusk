@@ -162,6 +162,14 @@ export interface DuskPlugin {
     listener: (data: { tab: string }) => void,
   ): Promise<PluginListenerHandle>;
 
+  /** Something happened after the stream screen closed that the person has
+   *  to be told — a session the host may still be holding open. One
+   *  sentence, already written for a person; the page only shows it. */
+  addListener(
+    event: "duskNotice",
+    listener: (data: { text: string }) => void,
+  ): Promise<PluginListenerHandle>;
+
   /**
    * Everything the Account screen shows.
    *

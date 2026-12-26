@@ -75,9 +75,22 @@ final class StreamViewController: UIViewController {
     private var attempt = 0
     /// Whether this screen has been closed.
     private var hasLeft = false
-    /// Set when the host has a session open that it still has to be told
-    /// to close.
-    private var needsCancel = false
+    /// Whose session this is, which decides what leaving does about it.
+    /// See ``SessionHold`` — and the Windows host that kept a session and
+    /// left its monitor off.
+    private var hold = SessionHold()
+    /// Told when something has to be said back on the grid. Set by
+    /// ``DuskPlugin``, which is the only thing that can reach the page.
+    var onNotice: ((String) -> Void)?
+    /// Held while the app is away, so there is time to decide whether to
+    /// close the session rather than being suspended mid-thought.
+    private var awayTask: BackgroundTask?
+    /// When the app went away, by the clock that does not move.
+    private var wentAwayAt: TimeInterval = 0
+    /// Whether the streaming client has finished stopping, and who is
+    /// waiting to hear that it has.
+    private var clientIsStopped = true
+    private var whenClientStops: [() -> Void] = []
     /// Whether the app was put away while a stream was running, so coming
     /// back knows to reconnect rather than sit on a frozen frame.
     private var interrupted = false
@@ -313,19 +326,20 @@ final class StreamViewController: UIViewController {
                     identity: identity,
                     serverCertPem: machine.serverCertPem)
                 let extra = String(cString: LiGetLaunchUrlQueryParameters())
-                // Before the request rather than after it. A launch that
-                // times out on this device may well have *worked* on the
-                // host — the measured macOS hang is a reply that never
-                // comes, not a request that never arrived — so leaving must
-                // still send a cancel, and the next try rejoins with
-                // `/resume` because the host says it is busy.
-                needsCancel = true
                 let session = try await dusk.beginStream(target, settings, extraQuery: extra)
+                // The *first* answer decides whose session this is, and
+                // every reconnect after it keeps that answer: a resume that
+                // follows a launch we made is still our session.
+                hold.firstReply(resumed: session.resumed)
+                controls.offersEndSession = hold.offerEndSession
                 guard mine == attempt else {
-                    // Closed while the host was starting it. Nobody else will
-                    // tell the host; an attempt that was merely replaced will
-                    // rejoin this session instead.
-                    if hasLeft { tellTheHost() }
+                    // Closed while the host was starting it. Nobody else is
+                    // going to tell the host, so if this screen is gone and
+                    // the session is ours, close it; an attempt that was
+                    // merely replaced will rejoin it instead.
+                    if hasLeft, hold.leaving(endSessionAsked: false) == .cancel {
+                        closeTheSession()
+                    }
                     return
                 }
                 self.session = session
@@ -337,7 +351,19 @@ final class StreamViewController: UIViewController {
                 start(session, settings)
                 return
             } catch {
-                guard mine == attempt, !hasLeft else { return }
+                // A launch that went unanswered may have landed anyway —
+                // the macOS hang is a reply that never comes, not a request
+                // that never arrives — so from here on this counts as a
+                // session this device started.
+                if case DuskError.timedOut = error { hold.launchMayHaveLanded() }
+                guard mine == attempt, !hasLeft else {
+                    // Left while the launch was in flight, and it may have
+                    // worked. Nothing else will close it.
+                    if hasLeft, hold.leaving(endSessionAsked: false) == .cancel {
+                        closeTheSession()
+                    }
+                    return
+                }
                 switch wakingDecision(after: error) {
                 case .waitAndRetry(let after):
                     progress.isWaking()
@@ -578,42 +604,31 @@ final class StreamViewController: UIViewController {
     /// button down; close the session on the host where that is what was
     /// asked for; and only then dismiss.
     ///
-    /// # Leaving is not ending
+    /// # Leaving a session this device started is closing it
     ///
-    /// By default the host keeps the session running, which is the
-    /// desktop's behaviour and is there for two reasons. Coming back is a
-    /// resume rather than a relaunch, so whatever was on the screen is still
-    /// there. And a session may not be this device's: cancelling one that
-    /// another machine is watching takes their desktop away, which a
-    /// Disconnect button has no business doing.
+    /// Measured, and it cost somebody a monitor: a phone left a session on a
+    /// Windows host, the host kept it open, and because the session was
+    /// still up Sunshine never restored the displays it had changed for it.
+    /// The real screen stayed off. A session this device started is this
+    /// device's to close.
     ///
-    /// ``endingSession`` is the tray's End session, which is the control
-    /// that *does* mean it.
+    /// A session this device merely *joined* is the opposite case — it was
+    /// somebody else's first — so leaving that one leaves it running, and
+    /// the tray offers End session for when closing it is what was meant.
+    /// ``SessionHold`` holds that distinction.
     private func leave(endingSession: Bool = false) {
         guard !hasLeft else { return }
         hasLeft = true
+        awayTask?.end()
+        awayTask = nil
         video.releaseEverything()
         tearDownConnection()
-        if endingSession || isAnAbandonedLaunch {
-            tellTheHost()
+        if hold.leaving(endSessionAsked: endingSession) == .cancel {
+            closeTheSession()
         }
         UIApplication.shared.isIdleTimerDisabled = false
         endKeyboard()
         dismiss(animated: true)
-    }
-
-    /// Whether leaving has to close the session even though nobody said so.
-    ///
-    /// A session this device *launched* and never saw a picture from is a
-    /// session nobody is using. Left open it makes the host read as busy to
-    /// every machine including this one, over an attempt that failed — so
-    /// the one exception to "leaving is not ending" is a launch that never
-    /// became a stream.
-    ///
-    /// A *resumed* session is excluded on purpose: it was somebody else's
-    /// before it was this device's, and a failed rejoin must not close it.
-    private var isAnAbandonedLaunch: Bool {
-        needsCancel && !sawPicture && session?.resumed != true
     }
 
     private func tearDownConnection() {
@@ -623,7 +638,15 @@ final class StreamViewController: UIViewController {
         // Cancelled as well as terminated: one still waiting its turn has
         // nothing to terminate yet, and would start after this.
         connection?.cancel()
-        connection?.terminate()
+        if let connection {
+            // `LiStopConnection` runs on a queue of its own, so this
+            // returns long before the client has actually let go. Anything
+            // that has to happen *after* it — a `/cancel` — waits on this.
+            clientIsStopped = false
+            connection.terminateThen { [weak self] in
+                DispatchQueue.main.async { self?.clientStopped() }
+            }
+        }
         connectionStarted = false
         connection = nil
         connectionQueue = nil
@@ -632,22 +655,49 @@ final class StreamViewController: UIViewController {
         video.removePicture()
     }
 
-    /// `/cancel`, so the host closes the session now.
+    private func clientStopped() {
+        clientIsStopped = true
+        let waiting = whenClientStops
+        whenClientStops = []
+        for resume in waiting { resume() }
+    }
+
+    /// Something to await that ends when the streaming client has let go.
     ///
-    /// Fire and forget, and not waited on: the stream is already gone from
-    /// this device's point of view, and a host that cannot be reached to be
-    /// told is not a failure anyone can act on. What it buys is a machine
-    /// that can be streamed to again at once instead of one that reads as
-    /// busy for the next half minute.
-    private func tellTheHost() {
-        guard needsCancel, let settings else { return }
-        needsCancel = false
+    /// With a limit: a stop that never finishes must not mean a session
+    /// never closed, and three seconds is far longer than it takes.
+    private func whenTheClientHasLetGo() -> () async -> Void {
+        { [weak self] in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async {
+                    guard let self, !self.clientIsStopped else {
+                        continuation.resume()
+                        return
+                    }
+                    let once = Once()
+                    self.whenClientStops.append { once.run { continuation.resume() } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        once.run { continuation.resume() }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `/cancel`, properly: held awake, tried more than once, and checked.
+    ///
+    /// See ``SessionCloser`` for why each of those is here. It outlives this
+    /// screen on purpose — by the time a host answers, the view is usually
+    /// gone — so anything it has to say goes to the grid instead.
+    private func closeTheSession() {
+        guard hold.origin != .none, let settings else { return }
+        hold.closed()
         let target = StreamTarget(
             address: machine.address, identity: identity, serverCertPem: machine.serverCertPem)
-        let dusk = dusk
-        Task.detached(priority: .utility) {
-            _ = try? await dusk.cancelStream(target, settings)
-        }
+        SessionCloser(
+            target: target, settings: settings, dusk: dusk, machine: machine.name,
+            notice: onNotice
+        ).close(after: whenTheClientHasLetGo())
     }
 
     // --------------------------------------------------------- the keyboard
@@ -697,6 +747,9 @@ final class StreamViewController: UIViewController {
         centre.addObserver(
             self, selector: #selector(cameBack),
             name: UIApplication.didBecomeActiveNotification, object: nil)
+        centre.addObserver(
+            self, selector: #selector(appIsGoing),
+            name: UIApplication.willTerminateNotification, object: nil)
     }
 
     @objc private func wentAway() {
@@ -704,20 +757,79 @@ final class StreamViewController: UIViewController {
         // half way, and would come back as a failure that is not one.
         guard !hasLeft, !progress.isOver else { return }
         interrupted = true
+        wentAwayAt = ProcessInfo.processInfo.systemUptime
         // Let go of anything held first: a session suspended mid-drag leaves
         // the host's button down with nothing to release it.
         video.releaseEverything()
         tearDownConnection()
-        // Deliberately *not* cancelled on the host. The session staying open
-        // over there is what makes coming back a resume rather than a
-        // relaunch, and a relaunch would throw away whatever was on screen.
+        // Not cancelled *yet*. The session staying open is what makes coming
+        // straight back a resume rather than a relaunch, and a relaunch
+        // throws away whatever was on the screen. But a session this device
+        // started and did not come back to is a session nobody closes — see
+        // `decideWhileAway`.
         progress = StreamProgress()
+
+        awayTask = BackgroundTask(named: "Dusk stream away") { [weak self] in
+            // iOS wants the time back. There is no later than this.
+            self?.decideWhileAway(aboutToExpire: true)
+        }
+        // And the ordinary case, well inside the time iOS gives.
+        DispatchQueue.main.asyncAfter(deadline: .now() + SessionHold.patience) { [weak self] in
+            self?.decideWhileAway(aboutToExpire: false)
+        }
+    }
+
+    /// Whether a session should survive the app being away this long.
+    ///
+    /// Short absences keep it: a glance at a message and back is the common
+    /// case, and resuming is what makes that seamless. Anything longer and a
+    /// session this device started is closed, because an app that is not
+    /// coming back is an app that will never close it — and on a host that
+    /// changed its displays for the stream, that is a monitor left off.
+    private func decideWhileAway(aboutToExpire: Bool) {
+        guard interrupted, !hasLeft else {
+            awayTask?.end()
+            awayTask = nil
+            return
+        }
+        let away = ProcessInfo.processInfo.systemUptime - wentAwayAt
+        switch hold.away(for: away, aboutToExpire: aboutToExpire) {
+        case .waitToComeBack:
+            // Still worth keeping. The expiry handler is the backstop.
+            return
+        case .cancel:
+            closeTheSession()
+        case .nothingToCancel:
+            break
+        }
+        awayTask?.end()
+        awayTask = nil
     }
 
     @objc private func cameBack() {
+        awayTask?.end()
+        awayTask = nil
         guard interrupted, !hasLeft else { return }
         interrupted = false
+        // If the session was closed while the app was away, `hold` is back
+        // to nothing and this launches a fresh one — which is right: there
+        // is nothing over there to resume.
         connect()
+    }
+
+    /// The app is being killed with a stream open.
+    ///
+    /// Best effort and blocking, because this is the last moment there is: a
+    /// detached task started here dies with the process. A session left open
+    /// by a client that is gone is the exact failure this is all about.
+    @objc private func appIsGoing() {
+        guard !hasLeft, hold.weStartedIt, let settings else { return }
+        hold.closed()
+        let target = StreamTarget(
+            address: machine.address, identity: identity, serverCertPem: machine.serverCertPem)
+        SessionCloser(
+            target: target, settings: settings, dusk: dusk, machine: machine.name, notice: nil
+        ).closeBeforeTheAppGoes()
     }
 }
 
@@ -750,9 +862,17 @@ final class StreamViewController: UIViewController {
                     StreamFailure.from(
                         DuskError.notPaired(
                             "This machine no longer recognises this device. Pair with it again.")))
-            case .streaming, .keyboard:
+            case .streaming, .keyboard, .joined:
                 progress.sawVideo()
                 showTestPattern()
+                if screen == .joined {
+                    // A session that was already running when this device
+                    // arrived: leaving it leaves it up, so the tray has to
+                    // offer the other thing as well.
+                    hold.firstReply(resumed: true)
+                    controls.offersEndSession = hold.offerEndSession
+                    openPreviewControls()
+                }
                 if screen == .keyboard {
                     // Both at once, because the question the screenshot
                     // answers is whether the keyboard and the controls fight
@@ -925,6 +1045,9 @@ extension StreamViewController: StreamControlsDelegate {
     }
 
     /// Close the session on the host as well as leaving it.
+    ///
+    /// Offered only for a session this device joined — on one it started,
+    /// Disconnect already does this.
     func controlsDidTapEndSession(_ controls: StreamControls) {
         progress.ended(.disconnected)
         leave(endingSession: true)

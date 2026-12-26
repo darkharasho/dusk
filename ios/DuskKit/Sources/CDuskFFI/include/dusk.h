@@ -54,13 +54,23 @@ char *dusk_identity_generate(const char *common_name);
 char *dusk_probe_host(const char *address, uint16_t port);
 
 /*
- * Probe a host over TLS (47984) with an identity presented.
+ * Probe a host over TLS (47984) with an identity presented, falling back to
+ * the plain port for what an unpaired host will not say.
  *
- * The only way to learn whether this client is paired: the host answers
- * PairStatus against the certificate it is talking to.
+ * The TLS probe is the only way to learn whether this client is paired: the
+ * host answers PairStatus against the certificate it is talking to. But an
+ * UNPAIRED host answers only `<root status_code="401"/>` — no uniqueid, no
+ * hostname, no state — so plain_port is asked as well and the two answers
+ * are merged: the TLS probe's verdict on pairing, everything else from
+ * whichever said it. Pass 0 for plain_port to ask only over TLS.
+ *
+ * Without this a machine that has not paired has no uniqueid, which means
+ * two addresses for it cannot be folded onto one card and it cannot be
+ * paired with automatically — the id is what the request is signed for.
  */
 char *dusk_probe_host_tls(const char *address, uint16_t port,
-                          const char *cert_pem, const char *key_pem);
+                          uint16_t plain_port, const char *cert_pem,
+                          const char *key_pem);
 
 /*
  * Pair with a host, using a PIN the person types on that host:

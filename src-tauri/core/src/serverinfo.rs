@@ -83,6 +83,24 @@ pub struct ServerInfo {
 }
 
 impl ServerInfo {
+    /// Build one from a `serverinfo` document.
+    ///
+    /// The one path from bytes to a `ServerInfo`, so a test can use the
+    /// exact document a real host answers with rather than a hand-built
+    /// struct that may not be a shape any host produces. The unpaired
+    /// answer — a bare `<root status_code="401"/>` — is the one that
+    /// matters, and it is not a shape a live host will hold still for.
+    pub fn from_xml(xml: &str, authenticated: bool, rtt_ms: u32) -> Result<Self, String> {
+        let (status_code, fields) = parse(xml)?;
+        Ok(Self {
+            fields,
+            rtt_ms,
+            authenticated,
+            status_code,
+            server_cert: None,
+        })
+    }
+
     fn get(&self, key: &str) -> Option<&str> {
         self.fields
             .get(&key.to_ascii_lowercase())
@@ -219,14 +237,10 @@ async fn query(
         .text()
         .await
         .map_err(|e| QueryError::Answered(describe(&e)))?;
-    let (status_code, fields) = parse(&body).map_err(QueryError::Answered)?;
-    Ok(ServerInfo {
-        fields,
-        rtt_ms,
-        authenticated,
-        status_code,
-        server_cert,
-    })
+    let mut info =
+        ServerInfo::from_xml(&body, authenticated, rtt_ms).map_err(QueryError::Answered)?;
+    info.server_cert = server_cert;
+    Ok(info)
 }
 
 /// Append the default port unless the address already names one.

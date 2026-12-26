@@ -370,10 +370,71 @@ pub unsafe extern "C" fn dusk_probe_host(address: *const c_char, port: u16) -> *
     })
 }
 
-/// Probe a host over TLS with `cert_pem`/`key_pem` presented.
+/// What a host that has not paired this client says, and what to do about
+/// it.
 ///
-/// The only way to learn whether this client is paired: the host answers
-/// `PairStatus` against the certificate it is talking to.
+/// An unpaired Sunshine answers the TLS probe with the whole of
+/// `<root status_code="401" />`: no `uniqueid`, no `hostname`, no `state`.
+/// That is the clearest possible "not paired" and almost useless for
+/// anything else — and a grid needs the rest, because a machine with no
+/// `uniqueid` cannot be told from another machine at a second address, and
+/// cannot be paired with automatically: the id is what the request is signed
+/// for.
+///
+/// So the plain port is asked as well, and the two answers are merged: the
+/// TLS probe's verdict on pairing, everything else from whichever answered.
+/// Pure, because the shape above is worth a test and a live unpaired host is
+/// not something a test can keep around.
+fn merge(tls: Option<HostOut>, plain: Option<HostOut>) -> Option<HostOut> {
+    match (tls, plain) {
+        // The usual case once paired: the TLS answer has everything.
+        (Some(tls), None) => Some(tls),
+        // The TLS probe did not answer at all — a host too busy for it, or
+        // one that reset the handshake. Plain says it is up, and nothing can
+        // be said about pairing, which is the honest answer rather than
+        // "offline".
+        (None, Some(plain)) => Some(HostOut {
+            pairing: PairingState::Unknown,
+            authenticated: false,
+            ..plain
+        }),
+        (None, None) => None,
+        (Some(tls), Some(plain)) => Some(HostOut {
+            // The one thing only the TLS probe can say.
+            pairing: tls.pairing,
+            authenticated: tls.authenticated,
+            // Whichever actually said something. A 401 says none of these.
+            unique_id: tls.unique_id.or(plain.unique_id),
+            hostname: tls.hostname.or(plain.hostname),
+            activity: match tls.activity {
+                Activity::Unknown => plain.activity,
+                known => known,
+            },
+            details: merge_details(tls.details, plain.details),
+            // The round trip that was actually measured against the port a
+            // stream will use.
+            rtt_ms: tls.rtt_ms,
+        }),
+    }
+}
+
+fn merge_details(tls: ServerDetails, plain: ServerDetails) -> ServerDetails {
+    ServerDetails {
+        hostname: tls.hostname.or(plain.hostname),
+        mac: tls.mac.or(plain.mac),
+        app_version: tls.app_version.or(plain.app_version),
+        local_ip: tls.local_ip.or(plain.local_ip),
+    }
+}
+
+/// Probe a host over TLS with `cert_pem`/`key_pem` presented, falling back to
+/// the plain port for what an unpaired host will not say.
+///
+/// The TLS probe is the only way to learn whether this client is paired: the
+/// host answers `PairStatus` against the certificate it is talking to. But an
+/// unpaired host answers *only* that, so `plain_port` is asked too and the
+/// answers are merged — see [`merge`]. Pass 0 for `plain_port` to ask only
+/// over TLS.
 ///
 /// # Safety
 /// All three pointers must be null or valid NUL-terminated UTF-8 strings.
@@ -381,6 +442,7 @@ pub unsafe extern "C" fn dusk_probe_host(address: *const c_char, port: u16) -> *
 pub unsafe extern "C" fn dusk_probe_host_tls(
     address: *const c_char,
     port: u16,
+    plain_port: u16,
     cert_pem: *const c_char,
     key_pem: *const c_char,
 ) -> *mut c_char {
@@ -401,9 +463,32 @@ pub unsafe extern "C" fn dusk_probe_host_tls(
                 "that identity would not build a TLS client",
             ));
         };
-        match serverinfo::query_https(&client, &address, port).await {
-            Ok(info) => reply_out(Reply::ok(HostOut::from(info))),
-            Err(err) => reply_out(Reply::<HostOut>::err(err.to_string())),
+        let secure = serverinfo::query_https(&client, &address, port).await;
+        // Only when the TLS answer is short of something: a paired host says
+        // everything over TLS, and a second round trip per machine per sweep
+        // is not free on a phone.
+        let wants_plain = plain_port > 0
+            && secure
+                .as_ref()
+                .map_or(true, |info| info.unique_id().is_none());
+        let plain = if wants_plain {
+            match dusk_core::tls::plain_client() {
+                Ok(client) => serverinfo::query_http(&client, &address, plain_port)
+                    .await
+                    .ok()
+                    .map(HostOut::from),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+
+        let why = secure.as_ref().err().map(ToString::to_string);
+        match merge(secure.ok().map(HostOut::from), plain) {
+            Some(host) => reply_out(Reply::ok(host)),
+            None => reply_out(Reply::<HostOut>::err(
+                why.unwrap_or_else(|| "that machine did not answer".to_string()),
+            )),
         }
     })
 }
@@ -607,11 +692,89 @@ mod tests {
         assert!(v["error"].as_str().is_some_and(|e| !e.is_empty()));
     }
 
+    /// What an unpaired Sunshine really answers the TLS probe with, copied
+    /// from a live host. Everything a grid wants is missing from it.
+    const UNPAIRED: &str =
+        r#"<?xml version="1.0" encoding="utf-8"?><root status_code="401"></root>"#;
+
+    /// And what the same host says on the plain port, cut down to the fields
+    /// that matter here.
+    const PLAIN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+        <root status_code="200">
+          <hostname>Workshop PC</hostname>
+          <uniqueid>0123456789ABCDEF</uniqueid>
+          <appversion>7.1.431.0</appversion>
+          <mac>00:11:22:33:44:55</mac>
+          <LocalIP>192.168.1.40</LocalIP>
+          <PairStatus>0</PairStatus>
+          <currentgame>0</currentgame>
+          <state>SUNSHINE_SERVER_FREE</state>
+        </root>"#;
+
+    fn host(xml: &str, authenticated: bool) -> HostOut {
+        HostOut::from(
+            serverinfo::ServerInfo::from_xml(xml, authenticated, 7).expect("a serverinfo document"),
+        )
+    }
+
+    #[test]
+    fn an_unpaired_host_says_nothing_but_unpaired() {
+        // The bug this all starts from: no id, no name, nothing to pair by.
+        let tls = host(UNPAIRED, true);
+        assert_eq!(tls.pairing, PairingState::NotPaired);
+        assert!(tls.unique_id.is_none(), "this is why nothing paired");
+        assert!(tls.hostname.is_none());
+    }
+
+    #[test]
+    fn the_plain_port_fills_in_what_an_unpaired_host_withholds() {
+        let merged = merge(Some(host(UNPAIRED, true)), Some(host(PLAIN, false)))
+            .expect("two answers make one");
+        // The verdict stays the TLS probe's: only it can tell paired from
+        // unpaired, and the plain port tells everyone the same thing.
+        assert_eq!(merged.pairing, PairingState::NotPaired);
+        assert!(merged.authenticated);
+        // And everything a card and a pairing need comes from the plain one.
+        assert_eq!(merged.unique_id.as_deref(), Some("0123456789ABCDEF"));
+        assert_eq!(merged.hostname.as_deref(), Some("Workshop PC"));
+        assert_eq!(merged.activity, Activity::Idle);
+        assert_eq!(merged.details.app_version.as_deref(), Some("7.1.431.0"));
+        assert_eq!(merged.details.local_ip.as_deref(), Some("192.168.1.40"));
+    }
+
+    #[test]
+    fn a_paired_host_is_left_exactly_as_it_answered() {
+        // It said everything over TLS, so there is no second round trip and
+        // nothing to merge.
+        let tls = host(PLAIN, true);
+        let merged = merge(Some(tls), None).expect("one answer is enough");
+        assert_eq!(merged.unique_id.as_deref(), Some("0123456789ABCDEF"));
+        assert!(merged.authenticated);
+    }
+
+    #[test]
+    fn a_host_that_only_answers_the_plain_port_is_online_and_unknown() {
+        // The TLS probe got nothing — too busy, or a reset handshake. That
+        // is not an offline machine, and it is not an unpaired one either:
+        // saying "not paired" from a probe that never happened would put a
+        // Pair button on a machine that is already paired.
+        let merged = merge(None, Some(host(PLAIN, false))).expect("plain answered");
+        assert_eq!(merged.pairing, PairingState::Unknown);
+        assert!(!merged.authenticated);
+        assert_eq!(merged.hostname.as_deref(), Some("Workshop PC"));
+    }
+
+    #[test]
+    fn neither_answering_is_still_a_failure() {
+        assert!(merge(None, None).is_none());
+    }
+
     #[test]
     fn a_tls_probe_with_a_nonsense_identity_says_so() {
         let addr = CString::new("127.0.0.1").unwrap();
         let bad = CString::new("not a certificate").unwrap();
-        let v = taken(unsafe { dusk_probe_host_tls(addr.as_ptr(), 1, bad.as_ptr(), bad.as_ptr()) });
+        let v =
+            taken(unsafe { dusk_probe_host_tls(addr.as_ptr(), 1, 0, bad.as_ptr(), bad.as_ptr()) });
         assert_eq!(v["ok"], false);
         assert!(v["error"].as_str().unwrap().contains("usable identity"));
     }

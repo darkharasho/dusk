@@ -368,12 +368,17 @@ pub async fn display_size(address: &str, screen: Option<(u32, u32)>) -> Option<H
     display_size_at(address, PORT, screen).await
 }
 
+/// How long the asking side waits, for the connection and then for the
+/// reply. The same two seconds in every released Dusk, which is why the
+/// host's own wait for its screen has to fit well inside it.
+pub const DISPLAY_BUDGET: Duration = Duration::from_secs(2);
+
 pub async fn display_size_at(
     address: &str,
     port: u16,
     screen: Option<(u32, u32)>,
 ) -> Option<HostScreen> {
-    let budget = Duration::from_secs(2);
+    let budget = DISPLAY_BUDGET;
     let connect = TcpStream::connect((address, port));
     let stream = tokio::time::timeout(budget, connect).await.ok()?.ok()?;
     let (read, mut write) = stream.into_split();

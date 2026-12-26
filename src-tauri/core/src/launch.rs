@@ -549,7 +549,11 @@ pub fn read_reply(xml: &str, resume: bool) -> Result<Option<String>, LaunchError
 /// files that as unreachable.
 pub fn launch_failure(err: &reqwest::Error) -> LaunchError {
     let text = serverinfo::describe(err);
-    if timed_out(err) {
+    // Connected, and then cut off with no answer: a Mac host that froze on
+    // the launch is restarted by its own Dusk, sometimes before this side's
+    // deadline, and that is the same host worth waiting for.
+    let cut_off = !err.is_connect() && (err.is_request() || err.is_body());
+    if timed_out(err) || cut_off {
         LaunchError::TimedOut(text)
     } else {
         LaunchError::Unreachable(text)
@@ -895,6 +899,31 @@ mod tests {
         assert!(
             matches!(launch_failure(&err), LaunchError::TimedOut(_)),
             "a host that took the request and went quiet is the waking case"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_host_restarted_while_it_was_answering_is_waited_for_too() {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                // Take the request, then go away without a word.
+                let _ = stream.read(&mut [0u8; 1024]).await;
+            }
+        });
+        let err = reqwest::Client::new()
+            .get(format!("http://{address}/launch"))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .expect_err("cut off");
+        assert!(
+            matches!(launch_failure(&err), LaunchError::TimedOut(_)),
+            "{err:?}"
         );
     }
 

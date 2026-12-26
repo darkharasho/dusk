@@ -28,6 +28,7 @@ pub mod service;
 /// stream-sized screen on Wayland.
 pub mod virtual_output;
 pub mod virtual_screen;
+pub mod wake;
 pub mod watchdog;
 
 #[derive(Debug, thiserror::Error)]

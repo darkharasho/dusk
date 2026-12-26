@@ -259,7 +259,7 @@ async fn serve(app: AppHandle, state: Arc<AppState>, stream: TcpStream, address:
             proof,
         }) => handle_update(&app, &state, at, streaming, &proof).await,
         Ok(Message::Display { screen }) => {
-            wake_screen();
+            wake_screen().await;
             match display_answer(&app, &state, screen).await {
                 Some((width, height)) => Message::DisplaySize {
                     width,
@@ -450,25 +450,57 @@ pub fn watch_for_a_screen_left_resized(state: Arc<AppState>) {
     });
 }
 
+/// How long the wake assertion is held, in seconds.
+///
+/// It has to outlast the launch that follows this question, not just the
+/// question: the host runs its encoder probe inside that launch, and the
+/// slowest probe measured on this Mac took 13.4 seconds. Thirty seconds was
+/// not far enough clear of that. Once the stream is up, its own input keeps
+/// the screen on.
+#[cfg(target_os = "macos")]
+const WAKE_HELD_FOR: &str = "60";
+
 /// Turn this machine's screen on, because a stream from it is about to
-/// start.
+/// start, and do not answer until it is plainly on.
 ///
 /// A Mac whose display has gone to sleep streams black, and is slow to
 /// notice anyone connecting; one that is locked shows its lock screen,
 /// which the person streaming can type past. Declaring the user active is
-/// what touching a key would do. Held long enough for the stream to start,
-/// after which its input keeps the screen on. Only a Mac is known to need
-/// it.
-fn wake_screen() {
+/// what touching a key would do. Only a Mac is known to need it.
+///
+/// Worse than black: the launch that follows about a second later is served
+/// on the host's one HTTPS thread, which probes its encoder there and waits
+/// on a capture frame. On a Mac that never arrives, and pairing, launch and
+/// quit are all dead behind it until hosting is restarted. So the answer
+/// waits for the screen — inside what the asking client allows, and for no
+/// time at all on a screen that is already awake. See
+/// [`crate::host::wake`].
+///
+/// The wait is not a cure, so this also tells the watchdog to look at the
+/// pairing port closely for the next minute: a launch is coming, and that is
+/// the only moment it has ever wedged.
+async fn wake_screen() {
     #[cfg(target_os = "macos")]
-    std::thread::spawn(|| {
-        let _ = std::process::Command::new("/usr/bin/caffeinate")
-            .args(["-u", "-t", "30"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    });
+    {
+        std::thread::spawn(|| {
+            let _ = std::process::Command::new("/usr/bin/caffeinate")
+                .args(["-u", "-t", WAKE_HELD_FOR])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        });
+        crate::host::watchdog::watch_closely();
+        match crate::host::wake::wait_until_awake().await {
+            crate::host::wake::Woke::AlreadyAwake => {}
+            crate::host::wake::Woke::Woken => {
+                eprintln!("dusk: woke this machine's screen for a stream about to start")
+            }
+            crate::host::wake::Woke::StillAsleep => eprintln!(
+                "dusk: this machine's screen was still asleep when the stream had to be answered"
+            ),
+        }
+    }
 }
 
 /// The size of the screen a stream from here shows, in real pixels.

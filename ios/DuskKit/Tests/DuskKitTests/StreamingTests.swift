@@ -95,8 +95,10 @@ struct StreamingTests {
         // Empty app id, so the bridge looks the desktop up in the host's own
         // list rather than trusting a number that differs per machine.
         #expect(fields["appId"] as? String == "")
-        // Off for a desktop, which has no settings to optimise.
-        #expect(fields["sops"] as? Bool == false)
+        // On: for Sunshine this is the flag that asks the host to resize
+        // the display it is capturing, and without it a Windows host
+        // captured 800x600 and padded it into the stream.
+        #expect(fields["sops"] as? Bool == true)
         #expect(fields["extraQuery"] as? String == "&corever=1")
     }
 

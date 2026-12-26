@@ -147,9 +147,18 @@ extension Dusk {
             "width": Int(settings.width),
             "height": Int(settings.height),
             "fps": Int(settings.fps),
-            // Off for a desktop: there are no game settings to optimise, and
-            // all it would do is have the host change resolution twice.
-            "sops": false,
+            // On, and the name is misleading: for Sunshine this is the flag
+            // that says "change the display to the size I asked for".
+            //
+            // Measured on a Windows host, which logged `"Optimize game
+            // settings" is not set in the client! Resolution will not be
+            // changed` and left its virtual display at 800x600 — then padded
+            // that into the stream, which is where the black bars came from.
+            // The old reasoning here, that it would merely change resolution
+            // twice, is a game client's: asking a host for a screen the shape
+            // of this device is the whole point of Dusk's stream, and this is
+            // the flag that asks.
+            "sops": true,
             "playAudioOnHost": false,
             "extraQuery": extraQuery,
         ]

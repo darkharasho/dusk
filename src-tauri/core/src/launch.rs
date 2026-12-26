@@ -105,9 +105,16 @@ pub struct StreamRequest {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    /// Whether the host may change the app's own settings to suit the
-    /// stream. Off for a desktop, which has no settings to optimise and
-    /// would merely have its resolution changed twice.
+    /// Whether the host may change its display to suit the stream.
+    ///
+    /// GameStream calls it "optimize game settings" and a game client reads
+    /// it that way. Sunshine does not: this is the flag it checks before it
+    /// will resize the display it is capturing. A Windows host sent it as 0
+    /// logged `"Optimize game settings" is not set in the client!
+    /// Resolution will not be changed`, left its virtual display at 800x600,
+    /// and padded that into the stream — which for a client whose whole
+    /// point is a screen the shape of its own panel is the feature missing
+    /// rather than a setting unset.
     #[serde(default)]
     pub sops: bool,
     /// Whether the host plays the session's sound on its own speakers too.
@@ -587,7 +594,7 @@ mod tests {
             width: 2388,
             height: 1668,
             fps: 60,
-            sops: false,
+            sops: true,
             play_audio_on_host: false,
             audio_configuration: AUDIO_CONFIGURATION_STEREO,
             extra_query: "&corever=1".into(),
@@ -624,7 +631,9 @@ mod tests {
         assert!(q.contains("&mode=2388x1668x60"));
         assert!(q.contains("&rikey=00112233445566778899aabbccddeeff"));
         assert!(q.contains("&rikeyid=7"));
-        assert!(q.contains("&sops=0"));
+        // 1, not 0: this is what asks a Sunshine host to resize the display
+        // it is capturing, and a 0 here is a stream padded into 800x600.
+        assert!(q.contains("&sops=1"));
         assert!(q.contains("&localAudioPlayMode=0"));
         // Stereo: two channels, mask 0x3.
         assert!(q.contains("&surroundAudioInfo=196610"));

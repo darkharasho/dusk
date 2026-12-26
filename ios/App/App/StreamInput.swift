@@ -32,6 +32,7 @@ final class StreamInput {
     func start() {
         isLive = true
         tally.lock()
+        offered = 0
         accepted = 0
         refused = 0
         lastRefusal = nil
@@ -52,16 +53,22 @@ final class StreamInput {
     /// what a connection whose audio start blocked would give, because the
     /// input stream is started after the audio one. See ``StreamDetails``.
     private let tally = NSLock()
+    /// How many events arrived here at all, counted *before* the gate.
+    ///
+    /// The number that tells a finger that did nothing from a finger that
+    /// never arrived — which on a real device, with neither taps nor drags
+    /// working, was the question nothing on the screen could answer.
+    private var offered = 0
     private var accepted = 0
     private var refused = 0
     private var lastRefusal: Int32?
 
     /// A snapshot, safe to read from the main thread while clicks are being
     /// sent from another.
-    var tallySoFar: (accepted: Int, refused: Int, lastRefusal: Int32?) {
+    var tallySoFar: (offered: Int, accepted: Int, refused: Int, lastRefusal: Int32?) {
         tally.lock()
         defer { tally.unlock() }
-        return (accepted, refused, lastRefusal)
+        return (offered, accepted, refused, lastRefusal)
     }
 
     /// Record one answer. Every call into the library goes through here.
@@ -77,6 +84,12 @@ final class StreamInput {
     }
 
     func send(_ events: [PointerInput]) {
+        // Counted before the gate, deliberately. An event dropped here and
+        // an event that never happened are the same thing from outside,
+        // and telling them apart is the whole job of the Details panel.
+        tally.lock()
+        offered += events.count
+        tally.unlock()
         guard isLive else { return }
         for event in events {
             switch event {
@@ -101,6 +114,15 @@ final class StreamInput {
         }
     }
 
+    /// Where a click's hundred milliseconds are spent.
+    ///
+    /// Serial, and its own. On the global pool each click occupied a thread
+    /// for the whole hold, so a flurry of taps asked the system for a
+    /// flurry of threads; serial also keeps two taps in the order they were
+    /// made, which is what a real mouse does.
+    private static let clicks = DispatchQueue(
+        label: "com.darkharasho.dusk.clicks", qos: .userInteractive)
+
     /// A press, a wait, and a release — off the main thread.
     ///
     /// The wait is why this is not two calls in a row. Done on the main
@@ -108,7 +130,7 @@ final class StreamInput {
     /// tap.
     private func click(_ button: PointerInput.Button) {
         let code = Self.code(button)
-        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+        Self.clicks.async { [weak self] in
             guard let self, isLive else { return }
             noted(LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), code))
             Thread.sleep(forTimeInterval: Self.clickHold)

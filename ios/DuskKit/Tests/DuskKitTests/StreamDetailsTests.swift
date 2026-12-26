@@ -3,7 +3,7 @@ import Testing
 
 @testable import DuskKit
 
-/// The four lines that have to tell a working stream from a broken one.
+/// The six lines that have to tell a working stream from a broken one.
 ///
 /// Worth tests rather than a glance because of what they are for: a
 /// photograph of this panel is meant to be the whole of a bug report, which
@@ -18,19 +18,24 @@ struct StreamDetailsTests {
         details.height = 1200
         details.codec = .hevc
         details.connectionStarted = true
+        details.touchesSeen = 58
+        details.inputOffered = 134
         details.inputAccepted = 134
+        details.audioStarted = true
         return details
     }
 
-    @Test("A working stream says so in four lines")
+    @Test("A working stream says so in six lines")
     func aWorkingStream() {
         let text = working().text
         #expect(text.contains("2240 x 1200"))
         #expect(text.contains("HEVC"))
         #expect(text.contains("started"))
         #expect(text.contains("134 sent"))
-        #expect(text.contains("working"))
-        #expect(text.split(separator: "\n").count == 4)
+        #expect(text.contains("58 seen"))
+        #expect(text.contains("up · 134 sent"))
+        #expect(text.contains("Audio     started"))
+        #expect(text.split(separator: "\n").count == 6)
     }
 
     @Test("The session that produced this bug reads as broken")
@@ -43,14 +48,19 @@ struct StreamDetailsTests {
         details.height = 600
         details.codec = .h264
         details.connectionStarted = true
+        details.touchesSeen = 40
+        details.inputOffered = 40
         details.inputRefused = 40
         // -2 from the streaming library is "the input stream is not up",
         // which is what a blocked audio start would give.
         details.lastRefusal = -2
 
         let text = details.text
-        #expect(text.contains("not getting through"))
-        #expect(text.contains("40 refused"))
+        #expect(text.contains("not up"))
+        // The two halves side by side: forty fingers, nothing sent. That
+        // is a working finger and a wire that is not there.
+        #expect(text.contains("40 seen"))
+        #expect(text.contains("40 not sent"))
         #expect(text.contains("last answer -2"))
         // And the other half of the same session: a host that never resized
         // its display, which the size line shows at a glance.
@@ -62,9 +72,10 @@ struct StreamDetailsTests {
         let text = StreamDetails().text
         #expect(text.contains("not agreed yet"))
         #expect(text.contains("not chosen yet"))
-        #expect(text.contains("not started"))
-        #expect(text.contains("nothing sent yet"))
-        #expect(!text.contains("working"))
+        #expect(text.contains("Stream    not started"))
+        #expect(text.contains("0 seen"))
+        #expect(text.contains("not up · 0 sent"))
+        #expect(text.contains("Audio     not started"))
     }
 
     @Test("Before the host chooses, the offer is shown")
@@ -94,11 +105,12 @@ struct StreamDetailsTests {
     @Test("Input that mostly works but refused some says both")
     func partialInput() {
         var details = working()
+        details.inputOffered = 137
         details.inputRefused = 3
         details.lastRefusal = -1
         let text = details.text
         #expect(text.contains("134 sent"))
-        #expect(text.contains("3 refused"))
+        #expect(text.contains("3 not sent"))
         #expect(text.contains("last answer -1"))
     }
 
@@ -119,10 +131,12 @@ struct StreamDetailsTests {
         // No long run of hex, which is what a key or a certificate looks
         // like.
         #expect(text.range(of: #"[0-9a-fA-F]{12,}"#, options: .regularExpression) == nil)
-        // And every line is one of the four it is allowed to be.
+        // And every line is one of the six it is allowed to be.
         for line in text.split(separator: "\n") {
             #expect(
-                ["Picture", "Codec", "Stream", "Input"].contains { line.hasPrefix($0) },
+                ["Picture", "Codec", "Stream", "Touches", "Input", "Audio"].contains {
+                    line.hasPrefix($0)
+                },
                 "unexpected line: \(line)")
         }
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a stream is actually doing, in four lines somebody can photograph.
+/// What a stream is actually doing, in six lines somebody can photograph.
 ///
 /// # Why this exists
 ///
@@ -9,13 +9,19 @@ import Foundation
 /// start. From the phone there was nothing to look at: the picture was
 /// there, so by every signal the screen offered, it was working.
 ///
-/// These are the four facts that would have told the story apart. Whether
-/// the connection ever started. What size and codec actually arrived, which
-/// is the difference between a host that resized its display and one that
-/// padded 800x600. How many input events went out. And what the streaming
-/// library said about the last one that failed: -2 is its "the input stream
-/// is not up", which is exactly what a blocked audio start would produce,
-/// because the input stream is started after the audio one.
+/// Then it happened again with a *finger*, on a real device, and neither
+/// tapping nor dragging did anything — which ruled out the pointer work
+/// and left one question nothing on the screen could answer: did the touch
+/// never happen, or did it happen and the wire refuse it?
+///
+/// These are the facts that tell those apart. Whether the connection
+/// started. What size and codec actually arrived, which is a host that
+/// resized its display against one that padded 800x600. How many fingers
+/// landed, and how many events the library then took. What it said about
+/// the last one it would not take: -2 is "the input stream is not up".
+/// And whether the sound started, because the library starts video, then
+/// audio, then input — so an audio start that blocked would look exactly
+/// like this.
 ///
 /// # What must never be in it
 ///
@@ -33,12 +39,28 @@ public struct StreamDetails: Sendable, Equatable {
     public var codec: Codec?
     /// Whether the streaming library reported the connection as started.
     public var connectionStarted = false
-    /// How many input events the library accepted.
+    /// How many fingers have landed on the picture.
+    ///
+    /// Counted in the view, before anything decides what the touch meant.
+    /// With `inputOffered` it answers the question a real device could not
+    /// be asked: a finger that did nothing, or a finger that never
+    /// arrived?
+    public var touchesSeen = 0
+    /// How many events reached the input path at all.
+    public var inputOffered = 0
+    /// How many the library accepted.
     public var inputAccepted = 0
     /// How many it refused.
     public var inputRefused = 0
     /// What it said about the last one it refused.
     public var lastRefusal: Int32?
+    /// Whether the audio device is open and playing.
+    ///
+    /// Here because of what it would have ruled out. The library starts
+    /// video, then audio, then input, so an audio start that blocked would
+    /// be a picture with no input — and nothing on the screen said whether
+    /// the sound had started either.
+    public var audioStarted = false
 
     public init() {}
 
@@ -69,12 +91,18 @@ public struct StreamDetails: Sendable, Equatable {
     }
 
     /// The whole panel, one fact per line.
+    ///
+    /// Six, and the last two say "no" rather than going quiet: a line that
+    /// disappears when the answer is bad is a line that tells you nothing
+    /// in exactly the case it exists for.
     public var text: String {
         [
             "Picture   \(pictureLine)",
             "Codec     \(codecLine)",
             "Stream    \(connectionStarted ? "started" : "not started")",
+            "Touches   \(touchesSeen) seen",
             "Input     \(inputLine)",
+            "Audio     \(audioStarted ? "started" : "not started")",
         ].joined(separator: "\n")
     }
 
@@ -92,15 +120,17 @@ public struct StreamDetails: Sendable, Equatable {
     }
 
     /// Whether input is getting through, and the evidence either way.
+    ///
+    /// "Up" is claimed only on evidence — something was sent and the
+    /// library took it. Nothing sent yet reads as *not* up, because that is
+    /// what it is: no event has ever made it to the wire. Saying "unknown"
+    /// there would be the comfortable answer and the useless one.
     private var inputLine: String {
-        if inputAccepted == 0 && inputRefused == 0 {
-            return "nothing sent yet"
-        }
-        var parts: [String] = []
-        parts.append(inputRefused == 0 ? "working" : "not getting through")
+        var parts: [String] = [inputAccepted > 0 ? "up" : "not up"]
         parts.append("\(inputAccepted) sent")
-        if inputRefused > 0 {
-            parts.append("\(inputRefused) refused")
+        if inputOffered > inputAccepted {
+            // The gap is what a finger produced and the wire did not take.
+            parts.append("\(inputOffered - inputAccepted) not sent")
         }
         if let lastRefusal {
             parts.append("last answer \(lastRefusal)")

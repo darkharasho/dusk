@@ -387,10 +387,13 @@ final class StreamViewController: UIViewController {
         details.offered = settings?.videoFormats ?? []
         details.codec = renderer.flatMap { StreamDetails.Codec(mask: $0.duskVideoFormat()) }
         details.connectionStarted = connectionStarted
+        details.touchesSeen = video.touchesSeen
         let tally = input.tallySoFar
+        details.inputOffered = tally.offered
         details.inputAccepted = tally.accepted
         details.inputRefused = tally.refused
         details.lastRefusal = tally.lastRefusal
+        details.audioStarted = DuskAudioRenderer.started()
         return details
     }
 
@@ -960,7 +963,10 @@ final class StreamViewController: UIViewController {
                 details.height = video.hostSize.height
                 details.codec = .hevc
                 details.connectionStarted = true
+                details.touchesSeen = video.touchesSeen
+                details.inputOffered = previewInputCount
                 details.inputAccepted = previewInputCount
+                details.audioStarted = DuskAudioRenderer.started()
                 return details.text
             }
         }

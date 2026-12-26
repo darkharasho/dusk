@@ -266,7 +266,16 @@ final class StreamVideoView: UIView, DuskVideoSurface {
             }
     }
 
+    /// How many fingers have landed on the picture in this session.
+    ///
+    /// Counted at the very top, before ``Trackpad`` has decided anything
+    /// and before the session is consulted: a count here with nothing sent
+    /// is a finger that worked and a wire that did not, which is exactly
+    /// what a real device could not be asked.
+    private(set) var touchesSeen = 0
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touchesSeen += touches.count
         if handlePointer(touches, event) { return }
         let all = points(event)
         send(pad.began(all))
@@ -456,6 +465,11 @@ final class StreamVideoView: UIView, DuskVideoSurface {
         /// swallowing them. Compiled out of a release.
         var recorder: ((PointerInput) -> Void)?
     #endif
+
+    /// For the tests, which cannot make a `UITouch`.
+    func countTouchesForTesting(_ count: Int) {
+        touchesSeen += count
+    }
 
     /// Put anything held back up.
     ///

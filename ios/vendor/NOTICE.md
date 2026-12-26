@@ -93,8 +93,9 @@ header now imports what it uses. `Connection.m` and
    picture.
 
    **`ArInit` cannot block.** The audio device and the `AVAudioSession`
-   calls in front of it now open on a thread of their own and `ArInit`
-   returns at once. moonlight-common-c starts video, then audio, then
+   calls in front of it now open on a serial queue of the renderer's own
+   and `ArInit` returns at once — measured at 0.0–1.0 ms in every condition
+   `ios/App/AppTests/AudioStartTests.swift` can produce. moonlight-common-c starts video, then audio, then
    input, and `ArInit` is on that path: anything slow in it is a session
    with a picture and no input at all, because until the input stream is up
    every `LiSend…` answers -2. `setCategory:` and `setActive:` both cross

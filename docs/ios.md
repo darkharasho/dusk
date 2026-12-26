@@ -223,10 +223,17 @@ Said plainly, because everything above reads as though it works:
   retrying and the background task do not — nothing here has watched a
   Windows host go back to `SERVER_FREE`, and nothing has watched the
   20-second rule fire on a real device.
-- **Whether the audio start was ever the cause is unknown.** It could
-  block, it no longer can, and that is the whole of the claim. The Details
-  panel is there so the next session answers it rather than another
+- **Whether the audio start was ever the cause is unknown, and the
+  measurements lean against it.** On a simulator the calls that used to be
+  in front of the input stream cost 0.2 ms. It could block in principle, it
+  no longer can, and that is the whole of the claim. The Details panel is
+  there so the next session answers the question rather than another
   reading of the source.
+- **Nothing has run `LiStartConnection` outside a real host.** The stage
+  order — control, video, audio, input — and the claim that `LiSend…`
+  answers -2 until the last of them is upstream's code read and, for the
+  -2, confirmed by a unit test with no connection. It is not confirmed
+  end to end.
 - **No hardware pointer has been tried.** The simulator has no indirect
   pointer to give, so every `UITouch.type == .indirectPointer` path — the
   button mask, the hover, the scroll recognizer — is written and unexercised.
@@ -373,26 +380,98 @@ which is exactly the shape seen. All of it is off that thread now and
 `ArInit` returns at once; the sound simply starts a fraction of a second
 later, which `playSamples:count:` already coped with.
 
-And so that the next session is not another guess, the tray has a **Details**
-panel:
+Then it happened again with a **finger**, on a real device: neither
+tapping nor dragging did anything. That rules the pointer work out as the
+cause, and leaves the stretch from `PointerInput` to the wire.
+
+#### What is measured
+
+`ios/App/AppTests` is a unit-test bundle loaded *into* the app, so it can
+call the vendored callbacks and time them. On an iPhone 17 Pro simulator:
+
+| | |
+|---|---|
+| `ArInit` on the connection's own `NSOperation` thread | **0.0–0.1 ms** |
+| …with a `WKWebView` alive | **0.0 ms** |
+| …with another audio graph playing | **0.7–1.0 ms** |
+| …with the main thread in a busy loop | **0.0 ms** |
+| …worst of ten start/stop cycles | **0.0 ms** |
+| `ArCleanup` straight after it | **0.0–0.2 ms**, worst over ten cycles **20–82 ms** |
+| The device actually open, after `ArInit` returned | **~10 ms later** |
+| `setCategory:` + `setActive:` synchronously | **0.2 ms** |
+| 1000 `LiSend…` with no connection, from the main thread | **0.42 ms** |
+
+**That last-but-one row is the honest answer about the audio theory: on a
+simulator, the calls that used to be in front of the input stream cost two
+tenths of a millisecond.** The theory is not supported by anything
+measurable here. A simulator's `AVAudioSession` is a shim over the Mac's
+CoreAudio and a device's is a trip to `mediaserverd`, so this is not a
+refutation either — it is an absence of evidence, and it is why the fix
+below is defence rather than a cure.
+
+What the harness is *not*: a fake host. Reaching the input stage for real
+means answering the RTSP handshake and standing up an encrypted ENet
+control stream, which is a second implementation of the protocol to be
+wrong in its own way. The stage order itself is upstream's and unchecked
+here.
+
+#### What changed anyway
+
+`ArInit` cannot block. The `AVAudioSession` calls and the `AudioQueue` open
+happen on a serial queue of the renderer's own, with a generation check
+between each step so a `stop` arriving mid-open is waited on for one call
+rather than all of them. `ArCleanup` bumps the generation first and then
+drains the queue — never while holding the lock, and never from the queue
+itself, which is checked with a `dispatch_specific` rather than remembered.
+Samples arriving before the device is open are dropped: 200 of them take
+0.0 ms.
+
+#### Video on the main thread
+
+`displayLinkCallback` drains `LiPollNextVideoFrame` on the main run loop,
+and `DrSubmitDecodeUnit` mallocs and memcpys each frame. Reasoned rather
+than measured, because it needs a host: at 2852x2006 and 60 fps the
+bitrate curve asks for ~55 Mbps, which is ~115 KB an average frame. A
+memcpy of that is single-digit microseconds, the `CMBlockBuffer` work is
+the same order, and the decode itself is asynchronous inside
+`AVSampleBufferDisplayLayer`. Frame pacing is off, so the drain loop
+normally runs once a tick. Even a ten-frame burst is about a millisecond —
+far short of what it takes to delay a touch, which UIKit delivers on the
+same run loop a touch arrives on. **Not proved. Reasoned, with numbers.**
+
+The other half of that question *is* settled: sending from a touch
+callback cannot block for long. With no connection `LiSendMouseMoveEvent`
+answers -2 before taking a lock at all — 1000 of them in 0.42 ms — and
+with one it takes `batchedInputMutex`, which the input thread holds only
+to build and encrypt one small packet. One thing did need fixing: a
+synthetic click held a *global-pool* thread for its 100 ms hold, so a
+flurry of taps asked the system for a flurry of threads. Clicks now run on
+one serial queue of their own, which also keeps two taps in the order they
+were made.
+
+#### And the tray says all of it
 
 ```
 Picture   2240 x 1200
 Codec     HEVC
 Stream    started
-Input     working · 134 sent
+Touches   58 seen
+Input     up · 134 sent
+Audio     started
 ```
 
-Four facts, each of which would have told one of these bugs from another: the
-size and codec that actually arrived — 800x600 and H.264 is a host that never
-resized its display — whether the connection ever started, how many input
-events the library accepted, and what it answered about the last one it
-refused. `StreamDetails` is in DuskKit and tested, including a test that it
-can carry no address, no machine name and nothing that looks like a key: a
-photograph of this panel is meant to be something anyone can send to anyone.
+Six facts now, and the last two say "no" rather than going quiet — a line
+that disappears when the answer is bad tells you nothing in exactly the
+case it exists for. **Touches** is counted at the top of `touchesBegan`,
+before anything decides what the touch meant; **Input** counts what
+reached the input path against what the library took, so "40 seen · not up
+· 0 sent · 40 not sent · last answer -2" is a working finger and a wire
+that is not there. `StreamDetails` is in DuskKit and tested, including a
+test that it can carry no address, no machine name and nothing that looks
+like a key.
 
 On a phone held landscape the panel sits beside the keys rather than under
-them — four rows of keys and four lines of Details stacked are taller than
+them — the rows of keys and the lines of Details stacked are taller than
 the screen, and the tray must not run under the on-screen keyboard, which
 hides the one button that would put the keyboard away.
 

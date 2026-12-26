@@ -80,7 +80,10 @@ extension Dusk {
     /// retry for, and ``DuskError/failed(_:)`` for everything else —
     /// including a host that cannot be reached, which is not worth retrying
     /// with different digits.
-    public func pair(
+    ///
+    /// `nonisolated`: this blocks for as long as someone takes to type the
+    /// PIN, and the grid behind it must keep probing in the meantime.
+    public nonisolated func pair(
         with host: HostPorts,
         pin: PairingPin,
         as identity: Identity,

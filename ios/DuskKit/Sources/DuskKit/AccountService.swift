@@ -242,20 +242,63 @@ public actor Account {
 
     // ------------------------------------------------------------- pairing
 
-    /// Pair with a host by certificate: no PIN, and nothing on its screen.
+    /// Pair with one of your own machines, with nobody pressing anything.
     ///
-    /// Throws ``DuskError/usePin(_:)`` when this host is simply not one this
-    /// device can pair with silently. That is not a failure to show anyone —
-    /// it means offer the PIN.
-    public func pair(
+    /// By certificate first; if that machine will not — one that cannot read
+    /// its own certificate says so outright — by handing its Dusk a PIN it
+    /// enters itself. Both are silent, and the second is what the desktop
+    /// has always done. Only ever called for a machine on the account: the
+    /// PIN half would otherwise put a prompt in front of a stranger.
+    ///
+    /// Throws ``DuskError/usePin(_:)`` when neither worked and the person
+    /// has to type a PIN after all.
+    ///
+    /// `nonisolated`, and the blocking call runs detached, because this can
+    /// take the better part of a minute: holding the actor would stop the
+    /// machine list being read and every other pairing behind it.
+    public nonisolated func pairQuietly(
         address: String, hostUniqueID: String, identity: Identity
     ) async throws -> PairedByCertificate {
-        guard let held = try currentStored() else {
+        guard let held = try await signInForPairing() else {
             throw DuskError.usePin("This device is not signed in, so pairing needs a PIN.")
         }
-        return try await dusk.pairByCertificate(
-            stored: held, address: address, hostUniqueID: hostUniqueID,
-            certPem: identity.certPem, deviceName: deviceName)
+        let name = deviceName
+        do {
+            return try await offTheActor {
+                try self.dusk.pairByCertificate(
+                    stored: held, address: address, hostUniqueID: hostUniqueID,
+                    certPem: identity.certPem, deviceName: name)
+            }
+        } catch DuskError.usePin(let why) {
+            // The machine is one of yours and said no to a certificate. The
+            // desktop's answer is to hand it a PIN rather than hand one to a
+            // person, so that is tried before anyone is bothered.
+            let paired = try await offTheActor {
+                try self.dusk.pairByCarriedPin(
+                    stored: held, address: address, identity: identity, deviceName: name)
+            }
+            print("dusk: a machine would not pair by certificate (\(why)); handed it a PIN")
+            return PairedByCertificate(
+                serverCertPem: paired.serverCertPem, uniqueID: hostUniqueID, ready: true)
+        }
+    }
+
+    /// The stored sign-in, for a pairing about to run off the actor.
+    ///
+    /// Isolated and quick, so the long part can be nonisolated: this is the
+    /// only piece of a pairing that touches the actor's state.
+    private func signInForPairing() throws -> String? {
+        try currentStored()
+    }
+
+    /// Run a blocking bridge call where it cannot hold anything up.
+    ///
+    /// Detached rather than inline: the bridge blocks the thread it is on,
+    /// and the threads worth keeping free are this actor's and the main one.
+    private nonisolated func offTheActor<T: Sendable>(
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try await Task.detached(priority: .utility) { try work() }.value
     }
 
     // ------------------------------------------------------------ the blob

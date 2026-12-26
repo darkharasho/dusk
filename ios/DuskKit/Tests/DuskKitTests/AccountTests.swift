@@ -248,12 +248,208 @@ struct AutoPairingTests {
         #expect(registry.others.map(\.name) == ["Someone else's"])
     }
 
+    /// The case the whole of build 4 fell over on: a machine of the owner's
+    /// that has not paired. It answers the TLS probe with nothing but "not
+    /// paired", and until the plain port was asked as well it had no id —
+    /// so the sweep skipped it, every time, and every machine wanted a PIN.
+    @Test("An unpaired machine of yours is due to be paired with")
+    func anUnpairedMachineOfYoursIsDue() {
+        var machine = Machine(
+            address: "10.0.0.5", uniqueID: "AAAA", name: "Workshop PC",
+            reachability: .online(rttMs: 4), pairing: .notPaired, activity: .idle, details: nil)
+        machine.machineID = "m-workshop"
+        machine.mine = true
+        #expect(HostRegistry.due([machine], attempts: [:], at: Date()).count == 1)
+
+        // Without an id there is nothing to sign a request for, so it is
+        // skipped — which is exactly what used to happen to every one.
+        var nameless = machine
+        nameless.uniqueID = nil
+        #expect(HostRegistry.due([nameless], attempts: [:], at: Date()).isEmpty)
+
+        // Not yours, already paired, or offline: all left alone.
+        var stranger = machine
+        stranger.mine = false
+        var paired = machine
+        paired.pairing = .paired
+        var away = machine
+        away.reachability = .offline(why: "no route")
+        #expect(HostRegistry.due([stranger, paired, away], attempts: [:], at: Date()).isEmpty)
+
+        // And one that has just been tried waits its turn.
+        #expect(
+            HostRegistry.due([machine], attempts: ["AAAA": .trying], at: Date()).isEmpty)
+    }
+
     /// Qualified, because `Host` on a Mac is also Foundation's `NSHost`.
     private func host(uniqueID: String, name: String) -> DuskKit.Host {
         DuskKit.Host(
             uniqueID: uniqueID, hostname: name, rttMs: 4, pairing: .notPaired, activity: .idle,
             details: DuskKit.Host.Details(
                 hostname: name, mac: nil, appVersion: nil, localIp: nil),
+            authenticated: true)
+    }
+}
+
+@Suite("One machine, one card")
+@MainActor
+struct FoldingTests {
+    private func machine(
+        _ address: String, uniqueID: String?, rtt: UInt32?, publishedBy: String? = nil
+    ) -> Machine {
+        var m = Machine(
+            address: address, uniqueID: uniqueID, name: address,
+            reachability: rtt.map { Machine.Reachability.online(rttMs: $0) } ?? .offline(
+                why: "no route to host"),
+            pairing: .notPaired, activity: .idle, details: nil)
+        m.publishedBy = publishedBy
+        return m
+    }
+
+    /// The fold kept whichever address was faster and threw the other struct
+    /// away whole — with the answer to "which machine is this" in it. A card
+    /// could fall out of "your machines" that way and stay out, because a
+    /// machine that already has an id is never asked again.
+    @Test("Folding keeps what the dropped card knew")
+    func foldingKeepsWhatTheDroppedCardKnew() {
+        var slow = machine("100.64.0.2", uniqueID: "AAAA", rtt: 40, publishedBy: "m-workshop")
+        slow.machineID = "m-workshop"
+        slow.mine = true
+        slow.pairedBefore = true
+        slow.problem = "This machine couldn't find its own certificate."
+        let quick = machine("10.0.0.5", uniqueID: "AAAA", rtt: 3)
+
+        let kept = HostRegistry.carrying(slow, into: quick)
+        #expect(kept.address == "10.0.0.5", "the faster address is the one to use")
+        #expect(kept.machineID == "m-workshop")
+        #expect(kept.mine)
+        #expect(kept.pairedBefore)
+        #expect(kept.problem != nil)
+        #expect(kept.publishedBy == "m-workshop")
+    }
+
+    @Test("Two addresses for one machine end as one card")
+    func twoAddressesEndAsOneCard() {
+        let registry = HostRegistry(identity: nil)
+        registry.add(address: "10.0.0.5")
+        registry.add(address: "100.64.0.2", publishedBy: "m-workshop")
+        registry.apply(.success(answered(uniqueID: "AAAA", rtt: 3)), to: "10.0.0.5")
+        registry.apply(.success(answered(uniqueID: "AAAA", rtt: 40)), to: "100.64.0.2")
+        registry.said(machine: "m-workshop", at: "10.0.0.5", onAccount: ["m-workshop"])
+
+        registry.collapseDuplicates()
+        #expect(registry.visible.map(\.address) == ["10.0.0.5"])
+        #expect(registry.mine.count == 1, "and it is still yours")
+    }
+
+    /// An address a machine published that this phone cannot reach — another
+    /// VPN, a container bridge — must not become a second, offline card
+    /// beside the machine that is plainly answering.
+    @Test("An unreachable published address is not a second card")
+    func anUnreachablePublishedAddressIsNotASecondCard() {
+        let here = {
+            var m = machine("10.0.0.5", uniqueID: "AAAA", rtt: 3)
+            m.machineID = "m-workshop"
+            return m
+        }()
+        let elsewhere = machine("172.17.0.1", uniqueID: nil, rtt: nil, publishedBy: "m-workshop")
+
+        let shown = HostRegistry.visible([here, elsewhere])
+        #expect(shown.map(\.address) == ["10.0.0.5"])
+    }
+
+    /// But a machine that is off is still a machine, and should be one card
+    /// rather than one per address it ever published.
+    @Test("A machine that is off everywhere is one card")
+    func aMachineThatIsOffEverywhereIsOneCard() {
+        let first = machine("10.0.0.5", uniqueID: nil, rtt: nil, publishedBy: "m-workshop")
+        let second = machine("172.17.0.1", uniqueID: nil, rtt: nil, publishedBy: "m-workshop")
+        let third = machine("100.64.0.2", uniqueID: nil, rtt: nil, publishedBy: "m-workshop")
+        #expect(HostRegistry.visible([first, second, third]).count == 1)
+    }
+
+    /// Discovery's own cards are never hidden: they are the ones that know
+    /// an address really reaches something.
+    @Test("A card discovery found is always shown")
+    func aCardDiscoveryFoundIsAlwaysShown() {
+        let found = machine("10.0.0.9", uniqueID: nil, rtt: nil)
+        let online = {
+            var m = machine("10.0.0.5", uniqueID: "AAAA", rtt: 3)
+            m.machineID = "m-workshop"
+            return m
+        }()
+        #expect(HostRegistry.visible([found, online]).count == 2)
+    }
+
+    /// A published address is a claim about where a machine answers, not
+    /// about whose it is. Only the machine's own answer decides that.
+    @Test("A published address does not make a machine yours")
+    func aPublishedAddressDoesNotMakeAMachineYours() {
+        let registry = HostRegistry(identity: nil)
+        registry.add(address: "10.0.0.9", publishedBy: "m-workshop")
+        registry.apply(.success(answered(uniqueID: "BBBB", rtt: 5)), to: "10.0.0.9")
+        registry.claim(onAccount: ["m-workshop"])
+        #expect(registry.mine.isEmpty, "nothing has said which machine it is")
+
+        // It says it is a different machine, and the claim does not survive.
+        registry.said(machine: "m-stranger", at: "10.0.0.9", onAccount: ["m-workshop"])
+        #expect(registry.mine.isEmpty)
+    }
+
+    /// The flicker: the account publishes an address, the sweep folds it
+    /// into the faster card, and the next sweep puts it straight back as a
+    /// fresh "Checking" card. Every two seconds, for every machine
+    /// reachable two ways.
+    @Test("A folded address is not put back while the machine answers")
+    func aFoldedAddressIsNotPutBack() {
+        let registry = HostRegistry(identity: nil)
+        let entry = AccountMachine(
+            id: "m-workshop", name: "Workshop PC", addresses: ["100.64.0.2"], client: false,
+            thisMachine: false)
+
+        registry.add(address: "10.0.0.5")
+        registry.takeAddresses(from: [entry])
+        #expect(registry.machines.count == 2)
+
+        registry.apply(.success(answered(uniqueID: "AAAA", rtt: 3)), to: "10.0.0.5")
+        registry.apply(.success(answered(uniqueID: "AAAA", rtt: 40)), to: "100.64.0.2")
+        registry.collapseDuplicates()
+        #expect(registry.machines.count == 1)
+
+        // The next sweep, and the one after.
+        registry.takeAddresses(from: [entry])
+        registry.takeAddresses(from: [entry])
+        #expect(registry.machines.count == 1, "it must not come back as a new card")
+
+        // Until that machine stops answering, when the other address is
+        // worth trying again.
+        registry.apply(.failure(DuskError.failed("no route to host")), to: "10.0.0.5")
+        registry.takeAddresses(from: [entry])
+        #expect(registry.machines.count == 2)
+    }
+
+    /// This device publishes an entry too, and a card for the phone you are
+    /// holding is not a machine to connect to.
+    @Test("This device and other clients are never cards")
+    func thisDeviceIsNeverACard() {
+        let registry = HostRegistry(identity: nil)
+        registry.takeAddresses(from: [
+            AccountMachine(
+                id: "m-phone", name: "Pocket", addresses: ["10.0.0.3"], client: true,
+                thisMachine: true),
+            AccountMachine(
+                id: "m-tablet", name: "Slate", addresses: ["10.0.0.4"], client: true,
+                thisMachine: false),
+        ])
+        #expect(registry.machines.isEmpty)
+    }
+
+    private func answered(uniqueID: String, rtt: UInt32) -> DuskKit.Host {
+        DuskKit.Host(
+            uniqueID: uniqueID, hostname: "Workshop PC", rttMs: rtt, pairing: .notPaired,
+            activity: .idle,
+            details: DuskKit.Host.Details(
+                hostname: "Workshop PC", mac: nil, appVersion: nil, localIp: nil),
             authenticated: true)
     }
 }

@@ -215,7 +215,13 @@ extension Dusk {
     /// simply the way in — a host that is not one of yours, or too old to
     /// know the request. That is a different thing from a failure, and the
     /// difference decides whether anyone is shown an error.
-    public func pairByCertificate(
+    ///
+    /// `nonisolated`, like every call here that can block for the better
+    /// part of a minute: the actor exists to keep blocking work off the main
+    /// thread, not to make one pairing hold up every probe behind it. The
+    /// bridge itself is safe to call from several threads — each call builds
+    /// its own session over the blob it is handed.
+    public nonisolated func pairByCertificate(
         stored: String?,
         address: String,
         hostUniqueID: String,
@@ -230,6 +236,43 @@ extension Dusk {
                         certPem.withCString { c in
                             deviceName.withCString { n in
                                 dusk_account_pair_cert(s, a, h, c, n)
+                            }
+                        }
+                    }
+                }
+            })
+    }
+
+    /// Pair with one of *your own* machines by handing its Dusk a PIN.
+    ///
+    /// The fallback for a host on your account that will not pair by
+    /// certificate. It makes up a PIN below the bridge, begins the ordinary
+    /// pairing with it, and asks the host's Dusk to enter that PIN itself
+    /// with a signed proof — so nobody is shown anything and the PIN never
+    /// comes back up here.
+    ///
+    /// **Only for a machine on your own account.** It is the signature that
+    /// makes the host enter the PIN without asking a person; on a stranger's
+    /// machine it would put a prompt in front of whoever is sitting there.
+    public nonisolated func pairByCarriedPin(
+        stored: String?,
+        address: String,
+        httpPort: UInt16 = Dusk.plainPort,
+        httpsPort: UInt16 = Dusk.tlsPort,
+        identity: Identity,
+        deviceName: String
+    ) throws -> PairedHost {
+        try decode(
+            PairedHost.self,
+            from: withOptionalCString(stored) { s in
+                address.withCString { a in
+                    identity.certPem.withCString { c in
+                        identity.keyPem.withCString { k in
+                            identity.uniqueID.withCString { u in
+                                deviceName.withCString { n in
+                                    dusk_account_pair_pin(
+                                        s, a, httpPort, httpsPort, c, k, u, n)
+                                }
                             }
                         }
                     }

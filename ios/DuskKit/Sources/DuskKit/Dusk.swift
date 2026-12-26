@@ -161,9 +161,16 @@ public actor Dusk {
     }
 
     /// Is the host up, is it busy, and does it know us?
+    ///
+    /// An *unpaired* host answers this with nothing but "not paired" — no
+    /// id, no name, no state — so the plain port is asked as well and the
+    /// answers merged below the bridge. Pass `plainPort: 0` to ask only over
+    /// TLS; the grid never does, because a machine with no id cannot be
+    /// folded onto one card or paired with automatically.
     public func probe(
         _ address: String,
         port: UInt16 = Dusk.tlsPort,
+        plainPort: UInt16 = Dusk.plainPort,
         as identity: Identity
     ) throws -> Host {
         try decode(
@@ -171,7 +178,7 @@ public actor Dusk {
             from: address.withCString { a in
                 identity.certPem.withCString { c in
                     identity.keyPem.withCString { k in
-                        dusk_probe_host_tls(a, port, c, k)
+                        dusk_probe_host_tls(a, port, plainPort, c, k)
                     }
                 }
             })
@@ -187,7 +194,10 @@ public actor Dusk {
     /// `internal` rather than `private` so the calls can be grouped into
     /// files by subject — `hostScreen` lives next to the screen types it is
     /// about, not here with the probes.
-    func decode<T: Decodable>(_ type: T.Type, from ptr: UnsafeMutablePointer<CChar>?)
+    /// `nonisolated` because it reads nothing of the actor's: that is what
+    /// lets a call which blocks for a minute — a pairing — run without
+    /// holding up every probe behind it.
+    nonisolated func decode<T: Decodable>(_ type: T.Type, from ptr: UnsafeMutablePointer<CChar>?)
         throws -> T
     {
         guard let ptr else { throw DuskError.rejectedArguments }

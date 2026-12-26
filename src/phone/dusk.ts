@@ -40,6 +40,12 @@ export interface Machine {
   /** Why the last quiet pairing did not work, in plain words. Shown on the
    *  card so a failure can be read off a screenshot. */
   problem: string | null;
+  /** The host took the pairing and is restarting to load it. No button
+   *  while this is true: a second pairing over the top of it fails both. */
+  finishing: boolean;
+  /** It streams, but its Dusk is not answering, so nothing here can pair
+   *  without a PIN until someone opens Dusk on it. */
+  duskSilent: boolean;
 }
 
 /** One machine on the account, as Settings lists them. */

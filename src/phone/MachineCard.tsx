@@ -8,7 +8,17 @@ import type { Machine } from "./dusk";
  * address: a host on Wi-Fi and a VPN advertises twice, and the registry has
  * already folded those onto one.
  */
-export function MachineCard({ machine, onPair }: { machine: Machine; onPair: () => void }) {
+export function MachineCard({
+  machine,
+  signedIn,
+  onPair,
+}: {
+  machine: Machine;
+  /** Whether this device has an account at all: the hint about opening Dusk
+   *  on a machine is only worth saying to someone who could then pair. */
+  signedIn: boolean;
+  onPair: () => void;
+}) {
   const { label, strip, chipClass } = machineState(machine);
   const { reachability } = machine;
   const online = reachability.kind === "online";
@@ -32,14 +42,22 @@ export function MachineCard({ machine, onPair }: { machine: Machine; onPair: () 
       {/* Why it has not paired itself, quietly and in the host's own words.
           Without it the only symptom is a PIN turning up, and the reason
           lives in a log nobody holding a phone can read. */}
-      {machine.problem && online && machine.pairing !== "paired" && (
+      {machine.problem && online && machine.pairing !== "paired" && !machine.finishing && (
         <p className="axi-ink-faint dusk-card__problem">{machine.problem}</p>
       )}
+      {/* A machine that streams but whose Dusk is not answering. Nothing is
+          wrong with it; there is simply one thing to do there, and until it
+          is done this device cannot pair with it without a PIN. */}
+      {online && machine.duskSilent && signedIn && machine.pairing !== "paired" && (
+        <p className="axi-ink-faint dusk-card__problem">
+          Open Dusk on this machine to pair without a PIN.
+        </p>
+      )}
 
-      {/* No button while a pairing with no PIN is under way: offering one
-          would invite someone to start a second, with a PIN, over the top of
-          a pairing that is about to finish on its own. */}
-      {online && machine.pairing !== "paired" && !machine.isPairing && (
+      {/* No button while a pairing is under way or the host is loading one:
+          offering one would invite a second pairing over the top of the
+          first, and two handshakes with one host end with both failing. */}
+      {online && machine.pairing !== "paired" && !machine.isPairing && !machine.finishing && (
         <button
           type="button"
           className={`axi-btn${machine.pairedBefore ? " axi-btn--ghost" : " axi-btn--primary"}`}
@@ -78,6 +96,9 @@ export function machineState(machine: Machine) {
   // Quiet, and said before the pairing state it is about to change: nobody
   // has to do anything, and "Not paired · Pairing" would read as a fault.
   if (machine.isPairing) return { ...NONE, label: "Pairing" };
+  // The host has taken it and is restarting to load it. Said rather than
+  // left as "Not paired", which reads as the pairing having failed.
+  if (machine.finishing) return { ...NONE, label: "Finishing pairing" };
   if (machine.activity.kind === "hosting") return { ...OK, label: "In use" };
   switch (machine.pairing) {
     case "paired":

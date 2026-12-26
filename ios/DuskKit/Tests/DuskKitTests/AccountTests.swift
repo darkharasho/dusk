@@ -295,7 +295,8 @@ struct AutoPairingTests {
 @MainActor
 struct FoldingTests {
     private func machine(
-        _ address: String, uniqueID: String?, rtt: UInt32?, publishedBy: String? = nil
+        _ address: String, uniqueID: String?, rtt: UInt32?, publishedBy: String? = nil,
+        foundBy: String? = nil
     ) -> Machine {
         var m = Machine(
             address: address, uniqueID: uniqueID, name: address,
@@ -303,7 +304,64 @@ struct FoldingTests {
                 why: "no route to host"),
             pairing: .notPaired, activity: .idle, details: nil)
         m.publishedBy = publishedBy
+        m.foundBy = foundBy
         return m
+    }
+
+    /// What the owner was looking at: two cards for one Mac, one of them
+    /// dead. Bonjour resolves a service to every interface the machine has,
+    /// and the address that does not answer from here never gets a
+    /// `uniqueID` — so nothing ever folded it away, and it sat there beside
+    /// the live card with no Pair button on it.
+    @Test("A dead address from the same service is not a second card")
+    func aDeadAddressFromTheSameServiceIsNotASecondCard() {
+        let live = machine("192.168.1.37", uniqueID: "AAAA", rtt: 4, foundBy: "Workshop PC")
+        let dead = machine("192.168.1.35", uniqueID: nil, rtt: nil, foundBy: "Workshop PC")
+        #expect(HostRegistry.visible([live, dead]).map(\.address) == ["192.168.1.37"])
+
+        // And while nothing of it answers, the one card is still shown.
+        let bothDown = [
+            machine("192.168.1.37", uniqueID: nil, rtt: nil, foundBy: "Workshop PC"),
+            machine("192.168.1.35", uniqueID: nil, rtt: nil, foundBy: "Workshop PC"),
+        ]
+        #expect(HostRegistry.visible(bothDown).count == 1)
+    }
+
+    /// Two different machines that happen to be found at once must not be
+    /// folded into one another just because neither is answering.
+    @Test("Two silent machines are two cards")
+    func twoSilentMachinesAreTwoCards() {
+        let one = machine("10.0.0.5", uniqueID: nil, rtt: nil, foundBy: "Workshop PC")
+        let other = machine("10.0.0.9", uniqueID: nil, rtt: nil, foundBy: "Studio PC")
+        #expect(HostRegistry.visible([one, other]).count == 2)
+    }
+
+    /// The gap the page could see through: a sweep applies each answer as
+    /// it arrives and only folds at the end, and the page asks every two
+    /// seconds. So for a moment two addresses for one machine were both
+    /// freshly online, and both were drawn.
+    @Test("Two online cards for one machine are never both shown")
+    func twoOnlineCardsForOneMachineAreNeverBothShown() {
+        let fast = machine("192.168.1.37", uniqueID: "AAAA", rtt: 3)
+        let slow = machine("100.64.0.2", uniqueID: "AAAA", rtt: 40)
+        let shown = HostRegistry.visible([fast, slow])
+        #expect(shown.count == 1)
+        #expect(shown.first?.address == "192.168.1.37", "the faster way in")
+
+        // Whichever order they arrived in.
+        #expect(HostRegistry.visible([slow, fast]).map(\.address) == ["192.168.1.37"])
+    }
+
+    /// Hiding is for addresses that do not reach a machine which is plainly
+    /// up. A machine known to be yours by its own answer must not be hidden
+    /// by somebody else's card.
+    @Test("A card is only hidden by its own machine")
+    func aCardIsOnlyHiddenByItsOwnMachine() {
+        var up = machine("10.0.0.5", uniqueID: "AAAA", rtt: 3)
+        up.machineID = "m-workshop"
+        var down = machine("10.0.0.9", uniqueID: nil, rtt: nil)
+        down.machineID = "m-studio"
+        #expect(HostRegistry.visible([up, down]).count == 2)
     }
 
     /// The fold kept whichever address was faster and threw the other struct
@@ -469,5 +527,82 @@ struct FoldingTests {
             details: DuskKit.Host.Details(
                 hostname: "Workshop PC", mac: nil, appVersion: nil, localIp: nil),
             authenticated: true)
+    }
+}
+
+@Suite("What a card says while pairing")
+@MainActor
+struct PairingStateTests {
+    private func accepted(_ ago: TimeInterval, pairing: DuskKit.Host.Pairing) -> Machine {
+        var m = Machine(
+            address: "10.0.0.5", uniqueID: "AAAA", name: "Workshop PC",
+            reachability: .online(rttMs: 4), pairing: pairing, activity: .idle, details: nil)
+        m.mine = true
+        m.acceptedAt = Date().addingTimeInterval(-ago)
+        return m
+    }
+
+    /// The host said yes and has to restart its hosting before it answers
+    /// as paired. Left as "Not paired" with a button, that reads as a
+    /// pairing that failed — and pressing the button starts a second one
+    /// over the top of the one being loaded.
+    @Test("A host that accepted is finishing, not unpaired")
+    func aHostThatAcceptedIsFinishing() {
+        #expect(accepted(5, pairing: .notPaired).finishing())
+        // Once it answers as paired there is nothing left to wait for.
+        #expect(!accepted(5, pairing: .paired).finishing())
+        // And a host that never came back does not hold the card for ever.
+        #expect(!accepted(Machine.finishingWindow + 1, pairing: .notPaired).finishing())
+        // A machine nothing has been attempted with is not finishing.
+        var fresh = accepted(0, pairing: .notPaired)
+        fresh.acceptedAt = nil
+        #expect(!fresh.finishing())
+    }
+
+    /// A machine that is finishing is not offered again, and is not asked
+    /// again by the sweep either — both would be a second handshake.
+    @Test("A machine that is finishing is not due to be paired with")
+    func aFinishingMachineIsNotDue() {
+        let machine = accepted(5, pairing: .notPaired)
+        let attempts: [String: HostRegistry.PairingAttempt] = ["AAAA": .done]
+        #expect(HostRegistry.due([machine], attempts: attempts, at: Date()).isEmpty)
+    }
+
+    /// A machine that streams but whose Dusk says nothing cannot be paired
+    /// with quietly, and must not be taken for one of yours on the strength
+    /// of an address.
+    @Test("A machine whose Dusk is silent is not yours and not auto-paired")
+    func aSilentDuskIsNotYours() {
+        var machine = Machine(
+            address: "10.0.0.5", uniqueID: "AAAA", name: "Workshop PC",
+            reachability: .online(rttMs: 4), pairing: .notPaired, activity: .idle, details: nil)
+        machine.publishedBy = "m-workshop"
+        machine.duskSilent = true
+        #expect(!machine.mine, "an address it published does not make it yours")
+        #expect(HostRegistry.due([machine], attempts: [:], at: Date()).isEmpty)
+    }
+
+    /// Silence is about the machine, not the address: one card answering is
+    /// enough to know its Dusk is running.
+    @Test("Folding keeps the answer from whichever address answered")
+    func foldingKeepsTheAnswerFromWhicheverAddressAnswered() {
+        var quiet = Machine(
+            address: "100.64.0.2", uniqueID: "AAAA", name: "Workshop PC",
+            reachability: .online(rttMs: 40), pairing: .notPaired, activity: .idle, details: nil)
+        quiet.duskSilent = true
+        var spoke = Machine(
+            address: "10.0.0.5", uniqueID: "AAAA", name: "Workshop PC",
+            reachability: .online(rttMs: 3), pairing: .notPaired, activity: .idle, details: nil)
+        spoke.duskSilent = false
+        spoke.machineID = "m-workshop"
+
+        let kept = HostRegistry.carrying(quiet, into: spoke)
+        #expect(!kept.duskSilent)
+        #expect(kept.machineID == "m-workshop")
+
+        // And the other way round, where the one that answered is dropped.
+        let other = HostRegistry.carrying(spoke, into: quiet)
+        #expect(!other.duskSilent)
+        #expect(other.machineID == "m-workshop", "what it said is not lost")
     }
 }

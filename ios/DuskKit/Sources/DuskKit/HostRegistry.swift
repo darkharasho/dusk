@@ -69,6 +69,46 @@ public struct Machine: Identifiable, Sendable, Equatable {
     /// anything else would let a published address speak for a machine.
     public var publishedBy: String?
 
+    /// Which Bonjour service this address was resolved from.
+    ///
+    /// One service resolves to as many addresses as the machine has
+    /// interfaces, and the ones that do not answer from here are still the
+    /// same machine. Without this they are cards of their own for ever: a
+    /// card that never answers never gets a `uniqueID`, so nothing folds it
+    /// away, and the grid shows a dead twin beside a live machine.
+    public var foundBy: String?
+
+    /// It answers a stream probe but its Dusk does not.
+    ///
+    /// Not a fault and not `mine`: a machine with Dusk closed, or too old
+    /// for the question. What it means for a person is one sentence — open
+    /// Dusk there — and nothing can be paired without a PIN until they do.
+    public var duskSilent: Bool = false
+
+    /// The host took this pairing and has not yet started answering as
+    /// paired, which takes a restart.
+    ///
+    /// Kept as a time rather than a flag so it cannot be a card that says
+    /// "Finishing pairing" for ever when a host never comes back.
+    public var acceptedAt: Date?
+
+    /// How long a host that accepted a pairing is given to start answering
+    /// as paired.
+    ///
+    /// It has to restart its hosting to load the new certificate, and that
+    /// is slow and occasionally does not happen at all. For that long the
+    /// card says so and offers no button — pressing one would start a
+    /// second pairing over the top of the one being loaded — and after it,
+    /// Pair comes back rather than leaving someone with a card that says
+    /// "Finishing" for ever.
+    public static let finishingWindow: TimeInterval = 120
+
+    /// Whether the host's acceptance is still worth waiting on.
+    public func finishing(at now: Date = Date()) -> Bool {
+        guard pairing != .paired, let acceptedAt else { return false }
+        return now.timeIntervalSince(acceptedAt) < Machine.finishingWindow
+    }
+
     public enum Reachability: Sendable, Equatable {
         case online(rttMs: UInt32)
         case offline(why: String)
@@ -150,6 +190,7 @@ public final class HostRegistry {
     /// asked again.
     static let askAgainAfter: TimeInterval = 60
 
+
     /// `identity` nil means plain probes only: hosts will report their
     /// pairing as `.unknown`, because Sunshine tells everyone the same thing
     /// over plain HTTP.
@@ -184,31 +225,99 @@ public final class HostRegistry {
 
     /// Which cards to show, given everything known.
     ///
-    /// A machine publishes every address it answers on, and some of them
-    /// cannot be reached from here — another VPN, a container bridge. Those
-    /// must not become a second, offline card beside a machine that is
-    /// plainly online: one tower, one card, and the offline one is noise
-    /// that reads as a fault.
+    /// A machine turns up at as many addresses as it has ways in: two
+    /// interfaces on one network, an IPv6 address beside an IPv4 one, and
+    /// whatever it published to the account. Each of those is a row in
+    /// `machines`, and only one of them is a machine.
     ///
-    /// Pure, so the rule can be tested without a network and without a
+    /// Three rules, in order:
+    ///
+    /// 1. **Fold what is provably one machine.** Two cards with the same
+    ///    `uniqueID` are one host saying so itself. Folded here rather than
+    ///    only in ``collapseDuplicates`` because the page reads this every
+    ///    two seconds, including in the middle of a sweep — and a sweep
+    ///    applies each answer as it arrives, so for a moment two addresses
+    ///    for one machine are both freshly online. Folding only after the
+    ///    sweep let that moment reach the screen.
+    /// 2. **Hide a dead twin.** A card that is not answering, whose machine
+    ///    plainly is answering somewhere else, is an address that does not
+    ///    reach it from here. "Somewhere else" is judged by anything that
+    ///    ties the two together: the Bonjour service they were both
+    ///    resolved from, the machine id each said, or the account entry
+    ///    that published them.
+    /// 3. **One card for a machine that is off.** If nothing of it answers
+    ///    anywhere, it is one switched-off machine rather than four.
+    ///
+    /// Pure, so all of that can be tested without a network and without a
     /// machine that is deliberately unreachable.
     static func visible(_ machines: [Machine]) -> [Machine] {
-        // An account entry counts as answering if any card for it does,
-        // whether that card came from discovery or from the list.
-        let answering = Set(
-            machines.filter(\.isOnline).compactMap { $0.machineID ?? $0.publishedBy })
+        let folded = foldByMachine(machines)
+        // What is answering, by every name the rest of the list might know
+        // it under.
+        var answering = Set<String>()
+        for machine in folded where machine.isOnline {
+            answering.formUnion(names(of: machine))
+        }
         var shown = Set<String>()
-        return machines.filter { machine in
-            // Discovery found it here: never hidden. It is the card that
-            // knows an address really works.
-            guard let claim = machine.publishedBy else { return true }
+        return folded.filter { machine in
             if machine.isOnline { return true }
-            // The machine answers somewhere else, so this address is simply
-            // one that does not reach it from here.
-            if answering.contains(claim) { return false }
-            // Nothing of it answers anywhere. One card, so a machine that is
-            // switched off is one switched-off machine rather than four.
-            return shown.insert(claim).inserted
+            // Every name this card goes by. If the machine behind any of
+            // them is up, this address is simply not the way to it.
+            let keys = names(of: machine)
+            if keys.contains(where: answering.contains) { return false }
+            // Nothing of it answers anywhere, so it gets one card. Keyed on
+            // whatever ties its addresses together; an address with nothing
+            // in common with anything is its own machine as far as anyone
+            // here can tell.
+            guard let key = keys.first else { return true }
+            return shown.insert(key).inserted
+        }
+    }
+
+    /// Every name a card might be recognised by elsewhere in the list.
+    ///
+    /// `machineID` and `publishedBy` share a namespace deliberately: both
+    /// are the machine's id on the account, one as the machine said it and
+    /// one as the account's list said it, and a card that answers under the
+    /// first is exactly the machine the second is about.
+    private static func names(of machine: Machine) -> [String] {
+        var keys: [String] = []
+        if let id = machine.uniqueID { keys.append("u:" + id) }
+        if let id = machine.machineID ?? machine.publishedBy { keys.append("m:" + id) }
+        if let service = machine.foundBy { keys.append("s:" + service) }
+        return keys
+    }
+
+    /// Fold cards that carry the same `uniqueID`, keeping the fastest.
+    ///
+    /// The order of the rest is left alone: a grid that reshuffles itself
+    /// every two seconds is harder to use than one with a stale row.
+    private static func foldByMachine(_ machines: [Machine]) -> [Machine] {
+        var best: [String: Machine] = [:]
+        var order: [String?] = []
+        var loose: [Machine] = []
+        for machine in machines {
+            guard let key = machine.uniqueID else {
+                loose.append(machine)
+                order.append(nil)
+                continue
+            }
+            if let existing = best[key] {
+                let kept = faster(existing, machine)
+                let dropped = kept.address == existing.address ? machine : existing
+                best[key] = carrying(dropped, into: kept)
+            } else {
+                best[key] = machine
+                order.append(key)
+            }
+        }
+        var next = 0
+        return order.compactMap { key in
+            guard let key else {
+                defer { next += 1 }
+                return loose[next]
+            }
+            return best[key]
         }
     }
 
@@ -259,12 +368,16 @@ public final class HostRegistry {
     ///
     /// Multicast rarely survives a VPN hop, so this is a peer of discovery
     /// rather than a fallback — the same conclusion the desktop reached.
-    public func add(address: String, name: String? = nil, publishedBy: String? = nil) {
+    public func add(
+        address: String, name: String? = nil, publishedBy: String? = nil,
+        foundBy: String? = nil
+    ) {
         guard !machines.contains(where: { $0.address == address }) else { return }
         var machine = Machine(
             address: address, uniqueID: nil, name: name ?? address,
             reachability: .unknown, pairing: .unknown, activity: .unknown, details: nil)
         machine.publishedBy = publishedBy
+        machine.foundBy = foundBy
         machines.append(machine)
     }
 
@@ -276,7 +389,11 @@ public final class HostRegistry {
                 guard let address = await browser.resolve(host) else { continue }
                 // Resolve gives an address; the probe gives the real name, so
                 // Bonjour's is only a placeholder until the host answers.
-                add(address: address, name: host.name)
+                //
+                // The service is remembered because one of them resolves to
+                // every interface a machine has, and the addresses that do
+                // not answer from here are the same machine, not new ones.
+                add(address: address, name: host.name, foundBy: host.name)
             }
             if !found.isEmpty { isSearching = false }
         }
@@ -307,13 +424,20 @@ public final class HostRegistry {
         await task.value
     }
 
+    /// Probing and the account, which is what a refresh is waiting for.
+    ///
+    /// Pairing is deliberately not in here. One attempt can take a minute
+    /// and a half against a host that has gone quiet mid-handshake, and
+    /// inside the sweep that is a minute and a half in which no machine is
+    /// probed, no card changes and a pull's spinner sits there. It is
+    /// started from here and left to run on its own.
     private func runSweep(force: Bool) async {
         guard !Task.isCancelled else { return }
         await probeAll()
         isSearching = false
         await followTheAccount(force: force)
         await askWhoTheyAre()
-        await pairWithYourOwn()
+        startPairings()
     }
 
     /// Everything a pull to refresh should do, and then one real sweep.
@@ -454,7 +578,14 @@ public final class HostRegistry {
                 }
             }
             for await (address, identity) in group {
-                guard let identity else { continue }
+                guard let identity else {
+                    // It streams, and its Dusk said nothing: closed, or too
+                    // old for the question. Not a fault and not an error on
+                    // the card — one sentence about what to do about it.
+                    if let i = index(of: address) { machines[i].duskSilent = true }
+                    continue
+                }
+                if let i = index(of: address) { machines[i].duskSilent = false }
                 said(machine: identity.machine, at: address, onAccount: ids)
                 // What it calls itself beats what Bonjour advertised, which
                 // is frequently stale.
@@ -482,37 +613,92 @@ public final class HostRegistry {
         }
     }
 
-    /// Pair with the owner's own machines, without anyone pressing anything.
+    /// Start pairing with the owner's own machines, without anyone pressing
+    /// anything.
     ///
-    /// Only machines known to be yours, only ones that answered, and each
-    /// attempted once in a while — see ``PairingAttempt``.
-    private func pairWithYourOwn() async {
-        guard let account, let identity else { return }
+    /// One task per machine, running alongside each other and alongside the
+    /// sweeps. One at a time *per machine*, because two handshakes with one
+    /// host end with both failing; any number at once across machines,
+    /// because a host that has gone quiet must not hold up the others.
+    private func startPairings() {
         for machine in Self.due(machines, attempts: pairings, at: Date()) {
             guard let uniqueID = machine.uniqueID else { continue }
-            pairings[uniqueID] = .trying
-            setPairing(true, on: uniqueID)
-            do {
-                let paired = try await account.pairQuietly(
-                    address: machine.address, hostUniqueID: uniqueID, identity: identity)
-                // Recorded under the id the host filed it under, which is the
-                // one it answers TLS probes about.
-                try? known?.remember(
-                    uniqueID: paired.uniqueID, certPem: paired.serverCertPem, name: machine.name)
-                pairings[uniqueID] = .done
-                if let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) {
-                    machines[i].pairedBefore = true
-                    machines[i].problem = nil
-                }
-            } catch DuskError.usePin(let why) {
-                pairings[uniqueID] = .usePin(at: Date())
-                note(why, on: uniqueID)
-            } catch {
-                pairings[uniqueID] = .failed(at: Date())
-                note(Account.describe(error), on: uniqueID)
-            }
-            setPairing(false, on: uniqueID)
+            startPairing(with: machine, uniqueID: uniqueID)
         }
+    }
+
+    /// The pairing in flight for each machine, so a second press joins the
+    /// first attempt rather than starting another.
+    private var pairingTasks: [String: Task<Bool, Never>] = [:]
+
+    @discardableResult
+    private func startPairing(with machine: Machine, uniqueID: String) -> Task<Bool, Never> {
+        if let running = pairingTasks[uniqueID] { return running }
+        pairings[uniqueID] = .trying
+        setPairing(true, on: uniqueID)
+        let task = Task { [weak self] in
+            guard let self else { return false }
+            let paired = await self.pair(machine, uniqueID: uniqueID)
+            self.pairingTasks[uniqueID] = nil
+            self.setPairing(false, on: uniqueID)
+            // Straight back to the host rather than waiting for the next
+            // sweep: it has just changed its mind about this device, and
+            // the card should say so now and not in five seconds.
+            await self.probeOne(machine.address)
+            return paired
+        }
+        pairingTasks[uniqueID] = task
+        return task
+    }
+
+    /// One attempt, with the bookkeeping that follows it either way.
+    private func pair(_ machine: Machine, uniqueID: String) async -> Bool {
+        guard let account, let identity else { return false }
+        do {
+            let paired = try await account.pairQuietly(
+                address: machine.address, hostUniqueID: uniqueID, identity: identity)
+            // Recorded under the id the host filed it under, which is the
+            // one it answers TLS probes about.
+            try? known?.remember(
+                uniqueID: paired.uniqueID, certPem: paired.serverCertPem, name: machine.name)
+            pairings[uniqueID] = .done
+            if let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) {
+                machines[i].pairedBefore = true
+                machines[i].problem = nil
+                // The host has taken it and has to restart its hosting
+                // before it will answer as paired. Noted so the card can
+                // say "Finishing pairing" rather than offer a button that
+                // would start a second pairing over the top of this one.
+                machines[i].acceptedAt = Date()
+            }
+            return true
+        } catch DuskError.usePin(let why) {
+            pairings[uniqueID] = .usePin(at: Date())
+            note(why, on: uniqueID)
+            return false
+        } catch {
+            pairings[uniqueID] = .failed(at: Date())
+            note(Account.describe(error), on: uniqueID)
+            return false
+        }
+    }
+
+    /// Probe one address and fold, for when one card's state has changed
+    /// and the others have not.
+    private func probeOne(_ address: String) async {
+        guard machines.contains(where: { $0.address == address }) else { return }
+        let result: Result<Host, Error>
+        do {
+            if let identity {
+                result = .success(try await dusk.probe(address, as: identity))
+            } else {
+                result = .success(try await dusk.probe(address))
+            }
+        } catch {
+            result = .failure(error)
+        }
+        apply(result, to: address)
+        collapseDuplicates()
     }
 
     /// Say on the card why it is still not paired.
@@ -539,34 +725,28 @@ public final class HostRegistry {
     /// the PIN is the way in after all.
     @discardableResult
     public func pairNow(_ machine: Machine) async -> Bool {
-        guard let account, let identity, machine.mine,
+        guard account != nil, identity != nil, machine.mine,
             let uniqueID = machine.uniqueID, !uniqueID.isEmpty
         else { return false }
-        if case .trying = pairings[uniqueID] { return false }
 
-        pairings[uniqueID] = .trying
-        setPairing(true, on: uniqueID)
-        defer { setPairing(false, on: uniqueID) }
-        do {
-            let paired = try await account.pairQuietly(
-                address: machine.address, hostUniqueID: uniqueID, identity: identity)
-            try? known?.remember(
-                uniqueID: paired.uniqueID, certPem: paired.serverCertPem, name: machine.name)
-            pairings[uniqueID] = .done
-            if let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) {
-                machines[i].pairedBefore = true
-                machines[i].problem = nil
+        // A press while one is already running joins it rather than being
+        // ignored: pressing a button and having nothing at all happen is
+        // worse than waiting, and starting a second handshake with the same
+        // host ends with both failing.
+        if let running = pairingTasks[uniqueID] { return await running.value }
+
+        // Already done, and the host has simply not come back yet. Ask it
+        // again rather than pair again — the answer may have arrived while
+        // nobody was looking.
+        if case .done = pairings[uniqueID] {
+            await probeOne(machine.address)
+            if machines.first(where: { $0.uniqueID == uniqueID })?.pairing == .paired {
+                return true
             }
-            return true
-        } catch DuskError.usePin(let why) {
-            pairings[uniqueID] = .usePin(at: Date())
-            note(why, on: uniqueID)
-            return false
-        } catch {
-            pairings[uniqueID] = .failed(at: Date())
-            note(Account.describe(error), on: uniqueID)
-            return false
+            if machine.finishing() { return true }
+            pairings[uniqueID] = nil
         }
+        return await startPairing(with: machine, uniqueID: uniqueID).value
     }
 
     /// Forget what was tried, so a sign-in makes the grid try again.
@@ -680,6 +860,11 @@ public final class HostRegistry {
         kept.isPairing = kept.isPairing || dropped.isPairing
         kept.pairedBefore = kept.pairedBefore || dropped.pairedBefore
         kept.problem = kept.problem ?? dropped.problem
+        kept.acceptedAt = kept.acceptedAt ?? dropped.acceptedAt
+        kept.foundBy = kept.foundBy ?? dropped.foundBy
+        // Silence is about the machine, not the address: one card answering
+        // `identify` is enough to know its Dusk is running.
+        kept.duskSilent = kept.duskSilent && dropped.duskSilent
         // Where the surviving address came from stays its own; what is
         // carried is the claim, so a card folded onto a discovered address
         // is still known to be the one the account named.

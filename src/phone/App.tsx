@@ -268,6 +268,7 @@ export function App() {
                   <MachineCard
                     key={machine.id}
                     machine={machine}
+                    signedIn={account?.user != null}
                     onPair={() => void beginPairing(machine)}
                   />
                 ))}
@@ -305,6 +306,7 @@ export function App() {
                   <MachineCard
                     key={machine.id}
                     machine={machine}
+                    signedIn={account?.user != null}
                     onPair={() => void beginPairing(machine)}
                   />
                 ))}

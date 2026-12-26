@@ -386,6 +386,11 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             "mine": machine.mine,
             "isPairing": machine.isPairing,
             "problem": machine.problem as Any,
+            // The host took the pairing and has not finished loading it.
+            "finishing": machine.finishing(),
+            // It streams but its Dusk is not answering, so nothing can pair
+            // without a PIN until someone opens it there.
+            "duskSilent": machine.duskSilent,
         ]
     }
 

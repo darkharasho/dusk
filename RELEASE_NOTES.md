@@ -1,5 +1,24 @@
 # Release Notes
 
+Version v0.3.74 — December 25, 2026
+
+Puts back the streaming client that works on a Mac.
+
+## Changes
+
+- **Streaming from a Mac goes back to the client that works.** v0.3.73 gave
+  Macs a newer streaming client, packaged the same way as the one that could
+  not start a stream from a Mac in v0.3.62 to v0.3.64. macOS drops that
+  client's traffic without asking. Macs now have the client from v0.3.72
+  again. If you use a Mac to stream from your other machines, skip v0.3.73.
+
+  On a Mac, this also takes back two things v0.3.73 added: the fix for
+  "Release the mouse" in the overlay, and the pointer that always shows when
+  streaming from another Mac.
+
+Windows and Linux keep everything from v0.3.73, and streaming to a Mac is not
+affected.
+
 Version v0.3.73 — December 25, 2026
 
 Streaming from a Mac shows a pointer, and Ctrl+C and Ctrl+V work there.

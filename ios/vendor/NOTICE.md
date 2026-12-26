@@ -123,6 +123,13 @@ header now imports what it uses. `Connection.m` and
    renderer ever reads from it is `getVideoAreaSize`, so that one method is
    a protocol (`ios/Stream/DuskVideoSurface.h`) and Dusk's view is ordinary
    Swift. The call is renamed `duskVideoAreaSize`.
+3. **The layer is centred on the picture, not on the view.**
+   `reinitializeDisplayLayer` set `displayLayer.position` from the view's
+   own midpoint, which upstream could because its video area was always the
+   whole view. Dusk aspect-fits the picture into the part of the view that
+   clears the display's rounded corners, so the two centres differ; the
+   protocol gained `duskVideoAreaCentre` and that line reads it. One line
+   changed, nothing else in the method.
 
 **`StreamConfiguration`, `ConnectionCallbacks`, `KeyboardSupport`,
 `Logger`** — unchanged apart from the imports above. `StreamConfiguration`

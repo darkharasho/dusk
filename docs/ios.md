@@ -48,14 +48,13 @@ Working and proved on hardware:
   `kscreen-doctor`, driven end to end through the shipped build: a client asks
   for 2388x1668, the host answers 2384x1668 and its virtual output becomes that.
 
-Built, and **not yet proved against a real host**:
-
-- **The stream.** Tapping a paired, online card opens that machine's desktop
-  full screen. Everything below "The stream, as built" is written, builds for
-  the simulator and for a device, and has tests over the parts that can have
-  them — and not one frame of video has been decoded from a real Sunshine by
-  this code. That distinction is the whole reason this section is separate
-  from the one above it.
+- **The stream, as far as a picture.** Tapping a paired, online card opens
+  that machine's desktop full screen, and video has arrived from a Windows
+  host and from a Linux one. What that first run found is three sections
+  below: no pointer at all from an iPad's trackpad, green padding down two
+  edges of an AMD host's HEVC, and a picture running under the display's
+  rounded corners. All three are answered here; none of the answers has been
+  back in front of a real host yet.
 
 ## The stream, as built
 
@@ -90,7 +89,10 @@ measured saving rather than a preference:
 ### What the session does
 
 1. Ask the host what size it will stream at for a screen this size
-   (`dusk_host_screen`), passing the **stream view's** real pixels.
+   (`dusk_host_screen`), passing the real pixels of the area the picture may
+   actually use — the stream view minus the rounded corners — rounded to a
+   size an encoder will not pad. See "The rounded corners eat the desktop's
+   own" and the codec paragraph below.
 2. `GET /launch` — or `/resume`, if the host says it is already streaming —
    over TLS, as this device's stored identity, against the host's pinned
    certificate. In `dusk_core::launch`, so the query string and the reply
@@ -114,7 +116,28 @@ quiet pairing in flight is seconds from changing the answer. Opening either
 would be a failure screen for something that was about to work on its own.
 
 **HEVC and H.264 are both offered** and the host picks, so the fallback costs
-no retry. Not 10-bit and not 4:4:4: HDR on somebody's desktop buys nothing,
+no retry — *unless* the answer is a size an encoder is known to pad. Measured
+on a Linux host with an AMD card: Mesa's HEVC encoder works in blocks of
+64x16 and sends the padding, so a picture whose width is not a multiple of 64
+or whose height is not a multiple of 16 arrives with a green band down the
+right edge and along the bottom. H.264 on the same card is clean at any size.
+
+Two halves answer it, both in `DuskKit`:
+
+- **Ask for a size nobody has to pad.** `EncoderSize.aligned` takes the
+  picture area in real pixels and returns the nearest aligned size that is no
+  larger, losing no more than a tenth of either edge *or* of the area, and
+  among what is left taking the closest aspect ratio. The area bound is not
+  decoration: without it, 2388x1668 comes back 2176x1520 — 9% narrower — to
+  save eight pixels of bar, and softer text is what somebody sees.
+- **Offer H.264 alone when the answer is unaligned anyway.**
+  `StreamSettings.formats` keeps both codecs for an aligned size, and for a
+  host that said it runs Windows or macOS, where the bug is not. Everything
+  else, including the 1920x1080 fallback that is used when nothing answered,
+  gets H.264. Above 4096 either way HEVC stays whatever the alignment says: a
+  stream H.264 cannot carry is not a fallback.
+
+Not 10-bit and not 4:4:4: HDR on somebody's desktop buys nothing,
 and 4:4:4 doubles the bitrate for text that is already legible. 60 fps. The
 bitrate follows moonlight-qt's measured anchors by pixel count — 1080p60 at
 20 Mbps — with a floor of 5 Mbps, because this is for *reading* a desktop and
@@ -143,16 +166,56 @@ because they are not obvious:
   first version of this had a `defer` that overwrote the anchor being kept
   on purpose, and the test for it is the only reason it was found.
 
+### A trackpad or a mouse, which is not a finger
+
+An iPad with a Magic Keyboard is the other half, and none of the rules above
+apply to it. Three things differ and all three follow from a pointer having a
+position on the glass where a finger has none:
+
+- It sends an **absolute** position — `LiSendMousePositionEvent` against the
+  picture rect, clamped to it, with the picture's own size as the reference
+  so the library scales onto the host itself. Hovering counts, which is most
+  of what using a desktop is. It is right while pinch-zoomed with nothing
+  extra: the zoom is a `transform` on the view, and a touch's location comes
+  back through it already.
+- Its **buttons go down and up when they do**, read from `UIEvent.buttonMask`
+  — primary, secondary, and button 3 for the wheel click. Nothing waits 650
+  ms and nothing cares whether it travelled 5 points, which is what makes
+  click-and-drag select text rather than nothing.
+- **Scrolling** is a `UIPanGestureRecognizer` restricted to scroll events —
+  `allowedScrollTypesMask` and `maximumNumberOfTouches` of zero, so it can
+  never be a second reading of a finger — and it carries both axes.
+
+The iPadOS pointer is hidden over the picture with a `UIPointerInteraction`,
+because the host draws one in the picture and two a few pixels apart is worse
+than either alone. The Dusk controls are a sibling view and keep theirs.
+
+None of it arrives at all without `UIApplicationSupportsIndirectInputEvents`
+in `Info.plist`: iPadOS otherwise translates a trackpad into taps, which is
+why a click did something slightly wrong and a hover did nothing.
+
+### Was a finger ever reaching the host?
+
+Asked because "the mouse does not work" could as easily have been
+hit-testing, the controls overlay, or the presentation. It was not: a
+`#if DEBUG` recorder in the preview path logs every `PointerInput` the view
+produces, and `AppUITests/StreamInputUITests` drives a real drag and a real
+tap at it on both a phone and a tablet. A drag is relative moves, a tap is a
+left click, and nothing a finger does sends an absolute position.
+
 ## What has not been proved
 
 Said plainly, because everything above reads as though it works:
 
-- **No frame of video has been decoded from a real host by this code.** It
-  builds for the simulator and for a device, the Rust and Swift either side
-  of the stream have tests, and the four screens have been looked at on both
-  — and that is the whole of it. A throwaway Sunshine on this machine was
-  considered and not run: Dusk's own host service is running here, and a
-  second one sharing its ports is the one experiment that could disturb it.
+- **The three fixes from the first real run have not been back to a host.**
+  Video decoded from a Windows host and from a Linux one, which is what
+  found them; the pointer work, the encoder alignment and the corner
+  clearance since are simulator and unit tests only. In particular nothing
+  has confirmed that an aligned size actually removes the green band, or
+  that `LiSendHighResHScrollEvent`'s sign is the one a desktop expects.
+- **No hardware pointer has been tried.** The simulator has no indirect
+  pointer to give, so every `UITouch.type == .indirectPointer` path — the
+  button mask, the hover, the scroll recognizer — is written and unexercised.
 - **The audio path has never played a sample.** `DuskAudioRenderer` replaced
   SDL, which is the largest single departure from upstream, and it is
   unexercised.
@@ -179,12 +242,39 @@ an iPad beats a landscape one squashed into it. Whether that is the right
 answer, or whether a tablet should rotate its own picture inside a portrait
 window, is open.
 
+### The rounded corners eat the desktop's own
+
+A display's corners, and on iPadOS 26 a window's, run over the picture — and
+what is in a desktop's corners is the start button and the clock. So by
+default the picture is aspect-fitted into the part of the view that clears
+them, and the host is asked for a size *that* shape rather than the view's,
+so there are no bars on top of the corners.
+
+Where the clearance comes from:
+
+| | |
+|---|---|
+| iOS 26 and later | `UIViewLayoutRegion.safeArea(cornerAdaptation: .horizontal)` through `UIView.edgeInsets(for:)` — the SDK's own answer, asked on the horizontal axis because a desktop is wider than it is tall and narrowing costs less picture than shortening |
+| Before it | the plain safe area, which on a phone in landscape is the island and the corners |
+
+The home indicator's inset is given back — a taskbar under it is perfectly
+readable, and 20 points of height is more than it is worth — while anything
+the corner adaptation adds *beyond* it is kept. The top is not given back,
+because on an iPadOS window that is where the system's window controls are.
+
+**Fill screen / Fit screen** in the controls tray takes the whole view
+instead, remembered in `UserDefaults` per device. The picture changes at once
+with its aspect kept; the host is not asked for a new size, because asking
+means relaunching the session and a few pixels of bar until the next
+connection is the better trade. A window resized mid-stream keeps its
+session and the picture is refitted — `layoutSubviews` does it and nothing
+there touches the connection.
+
+Nothing here is measured on an iPad running iPadOS 26 in a resized window;
+the API is the documented one and the behaviour is simulator-only so far.
+
 ### Smaller, and known
 
-- Nothing uses a hardware **mouse or trackpad** on an iPad. A hardware
-  keyboard does work — `UIKey` is exactly what the vendored translator takes
-  — and a pointer would need `UIPointerInteraction` and a scroll gesture,
-  neither of which came free.
 - The **on-screen keyboard** sends a character at a time through
   `KeyboardSupport`'s table. A key that table does not know is dropped
   silently.

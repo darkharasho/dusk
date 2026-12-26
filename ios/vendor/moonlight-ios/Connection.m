@@ -36,6 +36,9 @@
     char _appVersionString[32];
     char _gfeVersionString[32];
     char _rtspSessionUrl[128];
+    // DUSK: held here until `main` owns initLock. See there.
+    VideoDecoderRenderer* _ownRenderer;
+    id<ConnectionCallbacks> _ownCallbacks;
 }
 
 static NSLock* initLock;
@@ -270,9 +273,9 @@ int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, v
     if (![DuskAudioRenderer startWithSampleRate:opusConfig->sampleRate
                                        channels:opusConfig->channelCount
                                 samplesPerFrame:opusConfig->samplesPerFrame]) {
-        Log(LOG_E, @"Failed to open the audio device");
-        ArCleanup();
-        return -1;
+        // DUSK: upstream fails the session. A desktop with no sound is still
+        // a desktop, and this happens for an ordinary reason: a phone call.
+        Log(LOG_E, @"Failed to open the audio device; streaming without sound");
     }
 
     return 0;
@@ -309,7 +312,15 @@ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
         // The same backpressure the SDL path had, against our own queue:
         // without it a burst of frames builds up and the stream drifts
         // seconds behind the picture.
+        // DUSK: bounded. A phone call pauses the audio queue, nothing drains,
+        // and an endless wait here would hang LiStopConnection() — which joins
+        // this thread — and every connection after it.
+        int waited = 0;
         while ([DuskAudioRenderer queuedFrames] > 10) {
+            if (++waited > 100) {
+                [DuskAudioRenderer resume];
+                return;
+            }
             usleep(1000);
         }
 
@@ -437,8 +448,8 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     }
     _serverInfo.serverCodecModeSupport = config.serverCodecModeSupport;
 
-    renderer = myRenderer;
-    _callbacks = callbacks;
+    _ownRenderer = myRenderer;
+    _ownCallbacks = callbacks;
 
     LiInitializeStreamConfiguration(&_streamConfig);
     _streamConfig.width = config.width;
@@ -506,6 +517,17 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
 -(void) main
 {
     [initLock lock];
+    // DUSK: closed before it started. `terminate` may already have had its
+    // turn with the lock, so nothing would ever stop a connection begun now.
+    if (self.isCancelled) {
+        [initLock unlock];
+        return;
+    }
+    // DUSK: upstream sets these in `init`, where the previous connection may
+    // still be stopping: its DrStop would then stop *this* renderer and leave
+    // its own display link running.
+    renderer = _ownRenderer;
+    _callbacks = _ownCallbacks;
     LiStartConnection(&_serverInfo,
                       &_streamConfig,
                       &_clCallbacks,

@@ -126,6 +126,17 @@ export function App() {
     }
   }, []);
 
+  // The native view explains its own failures. What lands here is the few
+  // that stop it opening at all, which would otherwise look like a dead tap.
+  const open = useCallback(async (machine: Machine) => {
+    setFailure(null);
+    try {
+      await openStream(machine);
+    } catch (err) {
+      setFailure(reason(err));
+    }
+  }, []);
+
   const closePairing = useCallback(() => {
     pairAttempt.current += 1;
     setPairing(null);
@@ -249,7 +260,7 @@ export function App() {
                     machine={machine}
                     signedIn={account?.user != null}
                     onPair={() => void beginPairing(machine)}
-                    onOpen={canOpen(machine) ? () => void openStream(machine) : undefined}
+                    onOpen={canOpen(machine) ? () => void open(machine) : undefined}
                   />
                 ))}
               </div>
@@ -288,7 +299,7 @@ export function App() {
                     machine={machine}
                     signedIn={account?.user != null}
                     onPair={() => void beginPairing(machine)}
-                    onOpen={canOpen(machine) ? () => void openStream(machine) : undefined}
+                    onOpen={canOpen(machine) ? () => void open(machine) : undefined}
                   />
                 ))}
               </div>

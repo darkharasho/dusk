@@ -51,6 +51,12 @@ extension DuskPlugin {
                 return
             }
 
+            // Two quick taps, or a second card under the first one's finger.
+            guard presenter.presentedViewController == nil else {
+                call.resolve()
+                return
+            }
+
             // The certificate this host presented when it paired. Without
             // one nothing is pinned — which is the state a device that has
             // never paired is in, and that is a machine the grid does not

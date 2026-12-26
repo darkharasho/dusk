@@ -296,10 +296,7 @@ pub async fn begin(req: &StreamRequest) -> Result<StreamSession, LaunchError> {
         return Err(LaunchError::NotPaired);
     }
     if info.status_code != STATUS_OK {
-        return Err(LaunchError::Refused(format!(
-            "This machine answered status {} when asked to stream.",
-            info.status_code
-        )));
+        return Err(refusal(info.status_code, None));
     }
     if info.pairing() != crate::model::PairingState::Paired {
         return Err(LaunchError::NotPaired);
@@ -448,10 +445,7 @@ pub fn read_reply(xml: &str, resume: bool) -> Result<Option<String>, LaunchError
         return Err(LaunchError::NotPaired);
     }
     if info.status_code != STATUS_OK {
-        return Err(LaunchError::Refused(format!(
-            "This machine would not start a stream: status {}.",
-            info.status_code
-        )));
+        return Err(refusal(info.status_code, serverinfo::refusal_message(xml)));
     }
 
     // `gamesession` for a launch, `resume` for a resume. Either absent or
@@ -467,6 +461,17 @@ pub fn read_reply(xml: &str, resume: bool) -> Result<Option<String>, LaunchError
     }
 
     Ok(field(&info, "sessionurl0").filter(|url| !url.trim().is_empty()))
+}
+
+/// A refusal, with the host's own reason when it gave one.
+///
+/// "Is a display connected and turned on?" can be acted on; "status 503"
+/// cannot, so the number is only what is left when there are no words.
+fn refusal(status: u16, why: Option<String>) -> LaunchError {
+    LaunchError::Refused(match why {
+        Some(why) => format!("This machine would not start a stream: {why}"),
+        None => format!("This machine would not start a stream: status {status}."),
+    })
 }
 
 /// Whether the host is already streaming to somebody.
@@ -533,6 +538,21 @@ mod tests {
             audio_configuration: AUDIO_CONFIGURATION_STEREO,
             extra_query: "&corever=1".into(),
         }
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_hosts_own_reason() {
+        let xml = r#"<root status_code="503" status_message="Is a display connected &amp; turned on?"><gamesession>0</gamesession></root>"#;
+        let err = read_reply(xml, false).expect_err("a refusal");
+        assert!(err
+            .to_string()
+            .contains("Is a display connected & turned on?"));
+    }
+
+    #[test]
+    fn a_refusal_with_no_reason_still_says_something() {
+        let err = read_reply(r#"<root status_code="503"/>"#, false).expect_err("a refusal");
+        assert!(err.to_string().contains("503"));
     }
 
     #[test]

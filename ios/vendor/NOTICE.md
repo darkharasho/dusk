@@ -98,7 +98,11 @@ header now imports what it uses. `Connection.m` and
    `addressPortStringToAddress` is dropped: Dusk resolves a host to a bare
    address before anything is probed and carries the port separately, so
    there was nothing for it to strip.
-3. `AVFoundation` and `CFNetwork` are imported explicitly, having arrived
+3. **Stopping and restarting is safe.** The renderer and callbacks are
+   installed in `main` under the lock rather than in `init`, a cancelled
+   operation does not connect, the audio backpressure wait has a limit, and a
+   device with no audio to give streams without sound.
+4. `AVFoundation` and `CFNetwork` are imported explicitly, having arrived
    through SDL's headers and the prefix header respectively.
 
 **`VideoDecoderRenderer.m`**

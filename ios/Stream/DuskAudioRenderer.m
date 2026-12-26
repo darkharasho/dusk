@@ -5,6 +5,7 @@
 
 #import "DuskAudioRenderer.h"
 
+#import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 
 /// How many buffers to cycle.
@@ -95,6 +96,21 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     return YES;
 }
 
++ (void)resume
+{
+    // Fails while a call is still going on, and is asked again shortly.
+    if (![[AVAudioSession sharedInstance] setActive:YES error:nil]) {
+        return;
+    }
+    // Only ever called from the audio thread, which `stop` runs after.
+    [sLock lock];
+    AudioQueueRef queue = sQueue;
+    [sLock unlock];
+    if (queue != NULL) {
+        AudioQueueStart(queue, NULL);
+    }
+}
+
 + (void)stop
 {
     [sLock lock];
@@ -155,7 +171,10 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     AudioQueueRef queue = sQueue;
     [sLock unlock];
 
-    AudioQueueEnqueueBuffer(queue, buffer, 0, NULL);
+    if (AudioQueueEnqueueBuffer(queue, buffer, 0, NULL) != noErr) {
+        // Never queued, so never handed back: free it here or it is lost.
+        DuskAudioBufferDone(NULL, queue, buffer);
+    }
 }
 
 + (int)queuedFrames

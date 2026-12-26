@@ -20,13 +20,16 @@
 /// time, so a singleton is the honest shape rather than a shortcut.
 @interface DuskAudioRenderer : NSObject
 
-/// Open the device. `NO` means no sound; the caller treats that as a failed
-/// session, which is what upstream does too.
+/// Open the device. `NO` means no sound; the session carries on without it.
 ///
 /// `samplesPerFrame` is per channel, as Opus counts it.
 + (BOOL)startWithSampleRate:(int)sampleRate
                    channels:(int)channels
             samplesPerFrame:(int)samplesPerFrame;
+
+/// Start playing again after something else took the audio away — a phone
+/// call. Does nothing while the device is still taken, so it can be retried.
++ (void)resume;
 
 /// Close it. Safe to call when nothing was ever opened.
 + (void)stop;

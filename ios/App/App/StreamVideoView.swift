@@ -72,6 +72,14 @@ final class StreamVideoView: UIView, DuskVideoSurface {
         bounds.size
     }
 
+    /// Take the last session's picture away. Each renderer adds a layer of
+    /// its own, so without this a reconnect stacks a new one on a dead one.
+    func removePicture() {
+        for sublayer in layer.sublayers ?? [] where sublayer is AVSampleBufferDisplayLayer {
+            sublayer.removeFromSuperlayer()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         // The renderer sized its layer against the bounds it was made with.

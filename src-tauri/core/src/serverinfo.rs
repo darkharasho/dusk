@@ -354,6 +354,29 @@ fn root_status(e: &quick_xml::events::BytesStart<'_>) -> Option<u16> {
     String::from_utf8_lossy(&attr.value).trim().parse().ok()
 }
 
+/// Why a host refused, in its own words, when it says.
+///
+/// Sunshine puts it in `status_message` on `<root>`, beside the code.
+/// Separate from [`parse`]: it is not a field of the document, and only a
+/// caller explaining a refusal wants it.
+pub(crate) fn refusal_message(xml: &str) -> Option<String> {
+    let mut reader = Reader::from_str(xml);
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(e) | Event::Empty(e) => {
+                let attr = e
+                    .attributes()
+                    .flatten()
+                    .find(|a| a.key.as_ref().eq_ignore_ascii_case(b"status_message"))?;
+                let text = attr.unescape_value().ok()?.trim().to_string();
+                return (!text.is_empty()).then_some(text);
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

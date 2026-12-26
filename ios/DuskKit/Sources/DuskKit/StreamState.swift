@@ -138,10 +138,12 @@ public struct StreamFailure: Sendable, Equatable {
     /// What to say when the library fails at a named stage.
     ///
     /// The stage name is the library's and is not a sentence, so it goes in
-    /// as a clause rather than on its own.
+    /// as a clause rather than on its own. The code goes with it, here and
+    /// nowhere else: these are the failures with no explanation of their own,
+    /// and a screenshot of one has to be enough to find out what happened.
     public static func fromStageFailed(_ stage: String, code: Int32) -> StreamFailure {
         StreamFailure(
-            reason: "This machine would not finish setting the stream up (\(stage.lowercased())).")
+            reason: "This machine would not finish setting the stream up (\(stage.lowercased()), \(code)).")
     }
 }
 

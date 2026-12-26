@@ -17,7 +17,7 @@ final class StreamInput {
     /// False once the session is over. Checked on every call rather than
     /// trusted to the caller: input arrives from touch callbacks and a key
     /// window, and both outlive a connection that failed.
-    private(set) var isLive = true
+    private(set) var isLive = false
 
     /// How long a synthetic click holds the button down.
     ///
@@ -26,6 +26,12 @@ final class StreamInput {
     /// the window manager sees the button go down and up inside one event
     /// loop turn and drops it.
     private static let clickHold: TimeInterval = 0.100
+
+    /// A connection is up. Needed for every one, not just the first: trying
+    /// again and coming back to the app both reuse this object.
+    func start() {
+        isLive = true
+    }
 
     func stop() {
         isLive = false
@@ -147,7 +153,15 @@ final class StreamInput {
         guard let utf16 = String(character).utf16.first else { return }
 
         let event = KeyboardSupport.translateKeyEvent(utf16, with: [])
-        guard event.keycode != 0 else { return }
+        guard event.keycode != 0 else {
+            // No key for it — an accent, an emoji. Send it as text instead,
+            // which hosts take when no shortcut is being held.
+            if modifiers.isEmpty {
+                let text = String(character)
+                text.withCString { _ = LiSendUtf8TextEvent($0, UInt32(text.utf8.count)) }
+            }
+            return
+        }
 
         let combined = CChar(modifiers.rawValue | Int32(event.modifier))
         LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_DOWN), combined)

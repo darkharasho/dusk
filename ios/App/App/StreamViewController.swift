@@ -69,7 +69,14 @@ final class StreamViewController: UIViewController {
 
     /// Whether the first connection has been started. See `viewDidAppear`.
     private var hasConnected = false
-    /// Set when the session ended and the host still has to be told.
+    /// Which connection is current. Everything slow — the launch, and the
+    /// library's callbacks — checks it before touching the screen, so an
+    /// answer to an attempt that was closed or replaced is dropped.
+    private var attempt = 0
+    /// Whether this screen has been closed.
+    private var hasLeft = false
+    /// Set when the host has a session open that it still has to be told
+    /// to close.
     private var needsCancel = false
     /// Whether the app was put away while a stream was running, so coming
     /// back knows to reconnect rather than sit on a frozen frame.
@@ -150,7 +157,10 @@ final class StreamViewController: UIViewController {
         controls.onKeyboard = { [weak self] in self?.toggleKeyboard() }
         keyboardField.onText = { [weak self] character in
             guard let self else { return }
-            input.tap(.character(character), modifiers: controls.heldModifiers)
+            // Return arrives as a newline, which is a key rather than a
+            // character as far as the host is concerned.
+            let key: StreamInput.Key = character.isNewline ? .enter : .character(character)
+            input.tap(key, modifiers: controls.heldModifiers)
             controls.modifiersWereUsed()
         }
         keyboardField.onBackspace = { [weak self] in self?.input.tap(.backspace) }
@@ -214,6 +224,8 @@ final class StreamViewController: UIViewController {
     // -------------------------------------------------------- connecting
 
     private func connect() {
+        attempt += 1
+        let mine = attempt
         progress = StreamProgress()
         render()
 
@@ -232,9 +244,14 @@ final class StreamViewController: UIViewController {
                 // that cannot size a stream at all is its own monitor — and
                 // that is still the size to ask for, because it is what will
                 // be encoded.
-                let screen = try await dusk.hostScreen(machine.address, fitting: wantedSize)
+                //
+                // Not answering is not a reason to give up: a machine whose
+                // Dusk is closed, or whose firewall passes only the stream,
+                // still streams. 1080p is a size every host can encode.
+                let screen = try? await dusk.hostScreen(machine.address, fitting: wantedSize)
+                guard mine == attempt else { return }
                 let settings = StreamSettings.forStream(
-                    size: (screen.width, screen.height),
+                    size: screen.map { ($0.width, $0.height) } ?? (1920, 1080),
                     network: .seen(rttMs: machine.rttMs, throughTunnel: false))
                 self.settings = settings
 
@@ -244,15 +261,23 @@ final class StreamViewController: UIViewController {
                     serverCertPem: machine.serverCertPem)
                 let extra = String(cString: LiGetLaunchUrlQueryParameters())
                 let session = try await dusk.beginStream(target, settings, extraQuery: extra)
-                self.session = session
                 needsCancel = true
+                guard mine == attempt else {
+                    // Closed while the host was starting it. Nobody else will
+                    // tell the host; an attempt that was merely replaced will
+                    // rejoin this session instead.
+                    if hasLeft { tellTheHost() }
+                    return
+                }
+                self.session = session
 
                 // Which name Super goes by over there, so the key is labelled
                 // with the word on the keyboard somebody is used to.
-                controls.metaKeyName = (screen.os?.lowercased() == "macos") ? "Cmd" : "Win"
+                controls.metaKeyName = (screen?.os?.lowercased() == "macos") ? "Cmd" : "Win"
 
                 start(session, settings)
             } catch {
+                guard mine == attempt else { return }
                 progress.failed(StreamFailure.from(error))
                 render()
             }
@@ -278,6 +303,10 @@ final class StreamViewController: UIViewController {
         let width = UInt32(max(0, view.bounds.width * scale))
         let height = UInt32(max(0, view.bounds.height * scale))
         guard width > 0, height > 0 else { return StreamSettings.devicePanel }
+        // A phone always ends up landscape here, even if it is still turning.
+        if traitCollection.userInterfaceIdiom == .phone {
+            return (max(width, height), min(width, height))
+        }
         return (width, height)
     }
 
@@ -313,27 +342,25 @@ final class StreamViewController: UIViewController {
 
         video.hostSize = (session.width, session.height)
 
+        // Always by way of the main queue, in order: these arrive on the
+        // library's threads, and `progress` is not something two threads may
+        // write at once.
+        let mine = attempt
+        let update = { [weak self] (change: @escaping (inout StreamProgress) -> Void) in
+            DispatchQueue.main.async {
+                guard let self, mine == self.attempt else { return }
+                change(&self.progress)
+                self.render()
+            }
+        }
         let callbacks = StreamCallbacks()
-        callbacks.onStage = { [weak self] stage in
-            self?.progress.stage(stage)
-            self?.render()
+        callbacks.onStage = { stage in update { $0.stage(stage) } }
+        callbacks.onVideo = { update { $0.sawVideo() } }
+        callbacks.onStageFailed = { stage, code in
+            update { $0.failed(StreamFailure.fromStageFailed(stage, code: code)) }
         }
-        callbacks.onVideo = { [weak self] in
-            self?.progress.sawVideo()
-            self?.render()
-        }
-        callbacks.onStageFailed = { [weak self] stage, code in
-            self?.progress.failed(StreamFailure.fromStageFailed(stage, code: code))
-            self?.render()
-        }
-        callbacks.onTerminated = { [weak self] code in
-            self?.progress.connectionTerminated(code: code)
-            self?.render()
-        }
-        callbacks.onLaunchFailed = { [weak self] why in
-            self?.progress.failed(StreamFailure(reason: why))
-            self?.render()
-        }
+        callbacks.onTerminated = { code in update { $0.connectionTerminated(code: code) } }
+        callbacks.onLaunchFailed = { why in update { $0.failed(StreamFailure(reason: why)) } }
         self.callbacks = callbacks
 
         let renderer = VideoDecoderRenderer(
@@ -351,6 +378,7 @@ final class StreamViewController: UIViewController {
             return
         }
         self.connection = connection
+        input.start()
         // `Connection` is an NSOperation and blocks for the length of the
         // session, so it gets a queue of its own rather than the main one.
         let queue = OperationQueue()
@@ -411,6 +439,8 @@ final class StreamViewController: UIViewController {
     /// button down; tell the host the session is over so it closes rather
     /// than waiting for a timeout; and only then dismiss.
     private func leave() {
+        guard !hasLeft else { return }
+        hasLeft = true
         video.releaseEverything()
         tearDownConnection()
         tellTheHost()
@@ -420,12 +450,18 @@ final class StreamViewController: UIViewController {
     }
 
     private func tearDownConnection() {
+        // Anything still on its way belongs to a connection that is over.
+        attempt += 1
         input.stop()
+        // Cancelled as well as terminated: one still waiting its turn has
+        // nothing to terminate yet, and would start after this.
+        connection?.cancel()
         connection?.terminate()
         connection = nil
         connectionQueue = nil
         renderer = nil
         callbacks = nil
+        video.removePicture()
     }
 
     /// `/cancel`, so the host closes the session now.
@@ -496,7 +532,9 @@ final class StreamViewController: UIViewController {
     }
 
     @objc private func wentAway() {
-        guard case .streaming = progress.state else { return }
+        // Connecting counts too: the launch or the handshake is suspended
+        // half way, and would come back as a failure that is not one.
+        guard !hasLeft, !progress.isOver else { return }
         interrupted = true
         // Let go of anything held first: a session suspended mid-drag leaves
         // the host's button down with nothing to release it.
@@ -509,7 +547,7 @@ final class StreamViewController: UIViewController {
     }
 
     @objc private func cameBack() {
-        guard interrupted else { return }
+        guard interrupted, !hasLeft else { return }
         interrupted = false
         connect()
     }

@@ -139,7 +139,7 @@ impl AppState {
             moonlight,
             credentials: CredentialStore::default(),
             peer: Default::default(),
-            account: crate::account::AccountState::nudging(account_changed.clone()),
+            account: crate::account::keystore_session().nudging(account_changed.clone()),
             reconciler: crate::cert_pairing::reconcile::Reconciler::new(account_changed),
             repairs: Default::default(),
             sessions: RwLock::new(HashMap::new()),

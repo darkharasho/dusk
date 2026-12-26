@@ -302,7 +302,7 @@ async fn status() -> i32 {
 
     // The sign-in, because a machine can be perfectly set up to host and
     // still not be one your others will pair with.
-    let account = crate::account::AccountState::default();
+    let account = crate::account::keystore_session();
     let view = account.view().await;
     match (&view.user, &view.expired) {
         (Some(user), None) => println!("Account:   signed in to GitHub as {}", user.login),
@@ -365,7 +365,7 @@ async fn signin() -> i32 {
         }
     };
 
-    let account = crate::account::AccountState::default();
+    let account = crate::account::keystore_session();
     match crate::account::finish(&http, &account, token).await {
         Ok(user) => {
             println!("\nSigned in as {}.", user.login);

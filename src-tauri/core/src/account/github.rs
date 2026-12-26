@@ -92,6 +92,16 @@ pub struct Entry {
     /// would be a rendezvous service with extra steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<u64>,
+    /// This machine can only ever connect — a phone or a tablet, which iOS
+    /// will not let capture another app's screen.
+    ///
+    /// On the list so its pairing requests check out like any other
+    /// machine's, and flagged so no grid offers it as something to stream
+    /// *from*. Defaulted and omitted when false, so a desktop's entry is
+    /// byte-for-byte what it always was and an older Dusk reading a phone's
+    /// entry simply ignores a field it has never heard of.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -529,7 +539,38 @@ mod tests {
                 box_key: None,
                 sealed: None,
                 updated: None,
+                client: false,
             }
         );
+    }
+
+    #[test]
+    fn a_desktops_entry_is_written_exactly_as_it_always_was() {
+        // The phone's entry carries one more field. Every Dusk already out
+        // there reads this list, so the field has to be absent on a
+        // desktop's entry and ignorable on a phone's: an entry that changed
+        // shape would be an entry an older Dusk might refuse.
+        let desk = Entry {
+            name: "Workshop PC".into(),
+            key: "00ff".into(),
+            addresses: Vec::new(),
+            box_key: None,
+            sealed: None,
+            updated: None,
+            client: false,
+        };
+        let written = serde_json::to_string(&desk).unwrap();
+        assert!(!written.contains("client"), "{written}");
+
+        let phone = Entry {
+            client: true,
+            ..desk.clone()
+        };
+        assert!(serde_json::to_string(&phone).unwrap().contains("client"));
+
+        // And a reader that has never heard of a field is not stopped by it.
+        let from_the_future: Entry =
+            serde_json::from_str(r#"{"name":"Desk","key":"00ff","somethingNew":1}"#).unwrap();
+        assert!(!from_the_future.client);
     }
 }

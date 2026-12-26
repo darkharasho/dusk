@@ -1,13 +1,19 @@
-//! The account's portable parts: its keys, its sealed payloads, and the
-//! GitHub calls that carry them.
+//! Signing in, so your own machines trust each other without being asked.
 //!
-//! The orchestration — the poll loop, the snapshot it emits, the state it
-//! shares with the rest of the app — stays in the app crate's `account`,
-//! which re-exports these three. Nothing here knows what a window is.
+//! The keys, the sealed payloads, the GitHub calls that carry them — and
+//! [`session`], which is the sign-in itself: reading it, keeping it, checking
+//! another machine's pairing proof against the account's list.
+//!
+//! All of it is portable, because both halves of Dusk need all of it: a phone
+//! takes part in the same scheme as a desktop and must follow the same rules
+//! about identities it must not replace and tokens that have lapsed. What
+//! stays in the app crate is only what needs a window or a desktop's
+//! keystore.
 
 pub mod github;
 pub mod keys;
 pub mod sealed;
+pub mod session;
 
 use serde::{Deserialize, Serialize};
 

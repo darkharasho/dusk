@@ -213,6 +213,11 @@ Said plainly, because everything above reads as though it works:
   clearance since are simulator and unit tests only. In particular nothing
   has confirmed that an aligned size actually removes the green band, or
   that `LiSendHighResHScrollEvent`'s sign is the one a desktop expects.
+- **The waiting-out of a sleeping Mac has only been reasoned about.** The
+  sequence it answers was traced on a real host; the answer has not been
+  back in front of one. In particular nothing has confirmed that 150
+  seconds is enough, or that `hostScreen` before every try really does keep
+  the display from going back to sleep.
 - **No hardware pointer has been tried.** The simulator has no indirect
   pointer to give, so every `UITouch.type == .indirectPointer` path — the
   button mask, the hover, the scroll recognizer — is written and unexercised.
@@ -241,6 +246,56 @@ has** rather than the panel's landscape size. A portrait desktop that fills
 an iPad beats a landscape one squashed into it. Whether that is the right
 answer, or whether a tablet should rotate its own picture inside a portrait
 window, is open.
+
+### A Mac that was asleep
+
+Traced from a failed connect, and worth writing down in full because none of
+it is guessable from the client's side:
+
+1. Asking the host what size it will stream at — port 47850 — **wakes its
+   display**.
+2. The `/launch` follows about a second later.
+3. Sunshine's HTTPS thread blocks forever inside `probe_encoders()`, waiting
+   for a first frame from a display that is still coming up. The request
+   never returns.
+4. Its watchdog restarts hosting 70–90 seconds later, and a launch after
+   that works, because by then the screen is awake.
+
+**A short fixed delay is not the fix.** The same hang was seen with six
+seconds between the wake and the launch. And the hosts people already have
+will behave this way until there is a desktop release they have taken, so
+this is handled on the client:
+
+- `dusk_core::launch::LaunchError::TimedOut` tells a launch that got no
+  answer apart from one that was refused — `launch_failure` reads
+  `is_timeout` *and* the `io::ErrorKind::TimedOut` that can arrive from the
+  layer below. Both it and `Unreachable` now carry a `kind` through
+  `dusk-ffi` to `DuskError.timedOut` and `DuskError.unreachable`.
+- `DuskKit.HostWaking` decides what to do, with the time passed in rather
+  than read. Only a host that said it runs macOS; a timeout starts the wait;
+  a refused connection counts only *after* a timeout in the same attempt,
+  because the minute the watchdog spends restarting is a minute of refusals;
+  about 150 seconds in total, with 5 between tries and the last try having
+  to start inside the budget rather than merely be considered inside it.
+- `StreamViewController.launch` is a loop rather than a recursive
+  `connect()`, so one try at a time and so the two things a retry must not
+  reset — the connecting screen and the deadline — are not reset.
+  `hostScreen` is asked again before every try, which is what keeps the
+  Mac's screen awake.
+- `needsCancel` is set *before* the launch, not after: a launch that times
+  out here may well have worked over there, so leaving still sends
+  `/cancel`, and the next try rejoins with `/resume` because the host then
+  says it is busy.
+- Backgrounding mid-wait is the existing interrupted path — `tearDownConnection`
+  bumps `attempt`, which is what the loop checks.
+- Past the limit it fails with `StreamFailure.didNotWake`, which offers Try
+  again, honestly: by the time anyone reads it the screen has very likely
+  finished waking.
+
+The connecting screen also gained a **Cancel** button, for every host and
+not just a slow one. Before this there was no way off it at all short of
+killing the app, which a two-minute wait makes unacceptable rather than
+merely untidy.
 
 ### The rounded corners eat the desktop's own
 

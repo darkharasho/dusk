@@ -2,7 +2,7 @@ import Foundation
 
 /// Where a session is, as the view shows it.
 ///
-/// Four states and nothing in between. The reason this is a type rather than
+/// Five states and nothing in between. The reason this is a type rather than
 /// a handful of booleans on a view controller: every transition here is
 /// driven from somewhere else — the bridge, a C callback on a thread inside
 /// the streaming library, the app going to the background — and a view that
@@ -16,6 +16,13 @@ public enum StreamState: Sendable, Equatable {
     /// varies — a host switching display mode takes seconds in `launch`,
     /// and a host on a bad network takes them in `RTSP handshake`.
     case connecting(stage: String?)
+    /// Connecting still, and the host is a machine that was asleep.
+    ///
+    /// Its own case rather than a stage string because what it needs said is
+    /// a paragraph and a different one — "this can take a minute or two" is
+    /// not a progress label — and because it must survive the stage updates
+    /// a retry produces. See ``HostWaking`` for the measurement behind it.
+    case waking
     /// A picture has arrived. Not "connected": a connection that produces no
     /// frames is not something to call a stream in front of someone.
     case streaming
@@ -69,6 +76,12 @@ public struct StreamFailure: Sendable, Equatable {
             return StreamFailure(reason: why, worthRetrying: false, needsPairing: true)
         case DuskError.failed(let why):
             return StreamFailure(reason: why)
+        case DuskError.timedOut:
+            return StreamFailure(
+                reason: "This machine took the request to start a stream and never answered. "
+                    + "It may be busy, or its screen may still be waking up.")
+        case DuskError.unreachable(let why):
+            return StreamFailure(reason: why)
         case DuskError.rejectedArguments:
             return StreamFailure(reason: "Dusk could not use this machine's details.")
         case DuskError.undecodable:
@@ -81,6 +94,15 @@ public struct StreamFailure: Sendable, Equatable {
             return StreamFailure(reason: "\(error)")
         }
     }
+
+    /// Waited as long as ``HostWaking/limit`` and the machine never came up.
+    ///
+    /// Worth retrying, and honestly so: by the time somebody reads this the
+    /// screen has very likely finished waking, and the next launch is the
+    /// one that works.
+    public static let didNotWake = StreamFailure(
+        reason: "This machine did not finish waking up. Its screen was asleep and starting a "
+            + "stream on it has not worked yet — give it a moment and try again.")
 
     // ------------------------------------------------- the library's codes
 
@@ -166,13 +188,27 @@ public struct StreamProgress: Sendable {
         state = .connecting(stage: name)
     }
 
+    /// The host is a machine that was asleep, and is still waking.
+    ///
+    /// Sticks: once it is known the host is waking, the stage names a retry
+    /// produces must not put a progress label back over the explanation
+    /// somebody is reading.
+    public mutating func isWaking() {
+        switch state {
+        case .connecting, .waking: state = .waking
+        case .streaming, .failed, .ended: return
+        }
+    }
+
     /// The first frame arrived.
     public mutating func sawVideo() {
         // Only from connecting. A frame that arrives after a failure — and
         // one can, because the decoder runs on its own thread — must not
         // put the picture back over an error somebody is reading.
-        guard case .connecting = state else { return }
-        state = .streaming
+        switch state {
+        case .connecting, .waking: state = .streaming
+        case .streaming, .failed, .ended: return
+        }
     }
 
     /// Something went wrong.
@@ -184,7 +220,7 @@ public struct StreamProgress: Sendable {
     public mutating func failed(_ failure: StreamFailure) {
         switch state {
         case .failed, .ended: return
-        case .connecting, .streaming: state = .failed(failure)
+        case .connecting, .waking, .streaming: state = .failed(failure)
         }
     }
 
@@ -196,7 +232,7 @@ public struct StreamProgress: Sendable {
     public mutating func ended(_ ending: StreamEnding) {
         switch state {
         case .failed, .ended: return
-        case .connecting, .streaming: state = .ended(ending)
+        case .connecting, .waking, .streaming: state = .ended(ending)
         }
     }
 
@@ -216,7 +252,7 @@ public struct StreamProgress: Sendable {
     public var isOver: Bool {
         switch state {
         case .failed, .ended: true
-        case .connecting, .streaming: false
+        case .connecting, .waking, .streaming: false
         }
     }
 }

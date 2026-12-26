@@ -239,6 +239,21 @@ pub mod query {
 pub enum LaunchError {
     /// The host could not be reached, or the certificate did not match.
     Unreachable(String),
+    /// The host took the request and never answered it.
+    ///
+    /// Its own variant because of a measured bug on a macOS host. Asking a
+    /// sleeping Mac what size it will stream at wakes its display; the
+    /// `/launch` that follows a second later leaves Sunshine's HTTPS thread
+    /// blocked in `probe_encoders()` waiting for a first frame from a screen
+    /// that is still coming up, and the request never returns. Its watchdog
+    /// restarts hosting a minute or two later and the next launch works.
+    ///
+    /// A fixed delay is not the fix — the same hang was seen with six
+    /// seconds between the two — so the client has to recognise this shape
+    /// and keep trying. Telling it apart from a refusal is the whole of what
+    /// this variant is for; the string is the underlying detail, for a log
+    /// rather than for a person.
+    TimedOut(String),
     /// The host answered and said no.
     Refused(String),
     /// The host does not know this device. Not worth a "try again": it needs
@@ -254,6 +269,9 @@ impl std::fmt::Display for LaunchError {
             LaunchError::Unreachable(text)
             | LaunchError::Refused(text)
             | LaunchError::Rejected(text) => f.write_str(text),
+            LaunchError::TimedOut(_) => f.write_str(
+                "This machine took the request to start a stream and never answered it.",
+            ),
             LaunchError::NotPaired => {
                 f.write_str("This machine no longer recognises this device. Pair with it again.")
             }
@@ -350,10 +368,10 @@ pub async fn begin(req: &StreamRequest) -> Result<StreamSession, LaunchError> {
         .timeout(LAUNCH_TIMEOUT)
         .send()
         .await
-        .map_err(|err| LaunchError::Unreachable(serverinfo::describe(&err)))?
+        .map_err(|err| launch_failure(&err))?
         .text()
         .await
-        .map_err(|err| LaunchError::Unreachable(serverinfo::describe(&err)))?;
+        .map_err(|err| launch_failure(&err))?;
 
     let reply = read_reply(&body, resume)?;
 
@@ -461,6 +479,42 @@ pub fn read_reply(xml: &str, resume: bool) -> Result<Option<String>, LaunchError
     }
 
     Ok(field(&info, "sessionurl0").filter(|url| !url.trim().is_empty()))
+}
+
+/// Whether a launch that produced no answer timed out or never connected.
+///
+/// The distinction is the whole of [`LaunchError::TimedOut`]: a host that
+/// accepted the request and went quiet is one worth waiting for, and a host
+/// that refused the connection is only worth waiting for if it had already
+/// gone quiet once — which is the client's rule, not this one's.
+///
+/// `is_timeout` alone is not enough. reqwest reports the deadline it was
+/// given that way, but the same give-up can arrive from the layer below as
+/// an `io::Error` of kind `TimedOut`, and reading only the top of the chain
+/// files that as unreachable.
+pub fn launch_failure(err: &reqwest::Error) -> LaunchError {
+    let text = serverinfo::describe(err);
+    if timed_out(err) {
+        LaunchError::TimedOut(text)
+    } else {
+        LaunchError::Unreachable(text)
+    }
+}
+
+fn timed_out(err: &reqwest::Error) -> bool {
+    if err.is_timeout() {
+        return true;
+    }
+    let mut source: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(err);
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            if io.kind() == std::io::ErrorKind::TimedOut {
+                return true;
+            }
+        }
+        source = cause.source();
+    }
+    false
 }
 
 /// A refusal, with the host's own reason when it gave one.
@@ -694,6 +748,75 @@ mod tests {
     #[test]
     fn a_cancel_names_the_client_and_nothing_else() {
         assert_eq!(query::cancel("ABC"), "/cancel?uniqueid=ABC");
+    }
+
+    /// A host that takes the connection and then says nothing at all.
+    ///
+    /// Which is exactly the shape of the bug this is about: Sunshine's HTTPS
+    /// thread blocked inside `probe_encoders()` on a Mac whose display is
+    /// still waking. The accepted sockets are held rather than dropped —
+    /// dropping them would be a reset, which is a different failure.
+    async fn silent_host() -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                held.push(stream);
+            }
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn a_host_that_never_answers_is_a_timeout_rather_than_unreachable() {
+        let address = silent_host().await;
+        // A short deadline, injected here: the real one is 30 seconds, and
+        // what is being checked is how the giving-up is classified rather
+        // than how long it takes.
+        let err = reqwest::Client::new()
+            .get(format!("http://{address}/launch"))
+            .timeout(Duration::from_millis(250))
+            .send()
+            .await
+            .expect_err("a silent host answers nothing");
+        assert!(
+            matches!(launch_failure(&err), LaunchError::TimedOut(_)),
+            "a host that took the request and went quiet is the waking case"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_host_that_refuses_the_connection_is_unreachable() {
+        // Bound and dropped, so the port is certainly nobody's — which is
+        // what a host looks like while its service restarts.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        drop(listener);
+
+        let err = reqwest::Client::new()
+            .get(format!("http://{address}/launch"))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .expect_err("nothing is listening");
+        assert!(
+            matches!(launch_failure(&err), LaunchError::Unreachable(_)),
+            "a refused connection must not read as a host that is still thinking"
+        );
+    }
+
+    #[test]
+    fn a_timeout_says_what_happened_without_a_timeout_in_the_words() {
+        // The detail is for a log. What a person sees is a sentence, and the
+        // client replaces even that when it knows the host is a Mac.
+        let words = LaunchError::TimedOut("operation timed out".into()).to_string();
+        assert!(words.contains("never answered"));
+        assert!(words.ends_with('.'));
     }
 
     #[test]

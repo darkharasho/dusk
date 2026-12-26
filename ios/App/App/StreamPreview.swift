@@ -7,9 +7,10 @@ import UIKit
     /// The stream's screens, without a host.
     ///
     /// Why this exists: every state the stream view can be in — connecting,
-    /// failed, streaming, the keyboard — is a state that otherwise needs a
-    /// paired machine on the same network to see at all. That makes the four
-    /// screens somebody has to look at the four screens nobody can look at,
+    /// waking, failed, streaming, the keyboard — is a state that otherwise
+    /// needs a paired machine on the same network to see at all, and two of
+    /// them need that machine to misbehave in a particular way. That makes
+    /// the screens somebody has to look at the screens nobody can look at,
     /// and it is how a layout that is wrong on an iPhone and right on an iPad
     /// gets shipped.
     ///
@@ -26,7 +27,7 @@ import UIKit
     /// glance that the picture is filling the panel edge to edge.
     enum StreamPreview {
         enum Screen: String {
-            case connecting, failed, unpaired, streaming, keyboard
+            case connecting, waking, failed, didNotWake, unpaired, streaming, keyboard
         }
 
         /// Which screen was asked for, if any.

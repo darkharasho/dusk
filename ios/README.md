@@ -92,7 +92,8 @@ four screens nobody can. `#if DEBUG` only:
 
 ```sh
 xcrun simctl launch <device> com.darkharasho.dusk \
-  -dusk-stream-preview streaming     # or connecting, failed, unpaired, keyboard
+  -dusk-stream-preview streaming     # or connecting, waking, failed, didNotWake,
+                                     #    unpaired, keyboard
 ```
 
 `Package.swift` links the macOS static library with `unsafeFlags`, which is

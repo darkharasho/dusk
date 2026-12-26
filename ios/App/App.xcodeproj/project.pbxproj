@@ -29,6 +29,7 @@
 		452893672EEA340AFDA628B3 /* RecorderCallbacks.c in Sources */ = {isa = PBXBuildFile; fileRef = AA85061F0C4CE60455A8716E /* RecorderCallbacks.c */; };
 		454D1E3DBA2AB81EF18195C3 /* StreamViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADB6B97C8274C81914846BE6 /* StreamViewController.swift */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
+		4EB731060997454B7DE5A9BC /* StreamWakingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71A7079703EA0CCA35852543 /* StreamWakingUITests.swift */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -40,6 +41,7 @@
 		56F4CF4E1C3D5735EF50BC0F /* SdpGenerator.c in Sources */ = {isa = PBXBuildFile; fileRef = 5D844937997E3EBF50F44836 /* SdpGenerator.c */; };
 		5AE22A14E67BD6BAD415F5CA /* StreamState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A36B191C43677483430B2C7 /* StreamState.swift */; };
 		5AE873A16C0A30AD9D8A9195 /* DuskFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6D267EC489F00036E28B002E /* DuskFFI.xcframework */; };
+		60B377A567F21E9F288A4271 /* HostWaking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 051E757EDA5E12B62D051A33 /* HostWaking.swift */; };
 		6A568C26E11EC67B2539449F /* StreamPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC3B48E6B68A1B6307FCA06 /* StreamPreview.swift */; };
 		6B04F526943D5E3CE7D45D1E /* DuskInk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A5B8A52D61FB507051C542 /* DuskInk.swift */; };
 		6DEE5D1B806D49313EB8B48B /* PlatformCrypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 128F8273CFA637915A2DA51A /* PlatformCrypto.c */; };
@@ -100,6 +102,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		051E757EDA5E12B62D051A33 /* HostWaking.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostWaking.swift; path = ../DuskKit/Sources/DuskKit/HostWaking.swift; sourceTree = "<group>"; };
 		0E275A611EF9DEDD60B327A5 /* StreamControls.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamControls.swift; sourceTree = "<group>"; };
 		114F1A717AABC7ED4AF2DE7E /* win32.c */ = {isa = PBXFileReference; includeInIndex = 1; name = win32.c; path = "../vendor/moonlight-common-c/enet/win32.c"; sourceTree = "<group>"; };
 		11A49B640A2A7DE178F0E1BC /* packet.c */ = {isa = PBXFileReference; includeInIndex = 1; name = packet.c; path = "../vendor/moonlight-common-c/enet/packet.c"; sourceTree = "<group>"; };
@@ -137,6 +140,7 @@
 		5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamInputUITests.swift; path = AppUITests/StreamInputUITests.swift; sourceTree = "<group>"; };
 		630BEEFD1730C64E0CE60D34 /* RtpVideoQueue.c */ = {isa = PBXFileReference; includeInIndex = 1; name = RtpVideoQueue.c; path = "../vendor/moonlight-common-c/src/RtpVideoQueue.c"; sourceTree = "<group>"; };
 		6D267EC489F00036E28B002E /* DuskFFI.xcframework */ = {isa = PBXFileReference; explicitFileType = wrapper.xcframework; includeInIndex = 1; name = DuskFFI.xcframework; path = "../../src-tauri/ffi/build/DuskFFI.xcframework"; sourceTree = "<group>"; };
+		71A7079703EA0CCA35852543 /* StreamWakingUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamWakingUITests.swift; path = AppUITests/StreamWakingUITests.swift; sourceTree = "<group>"; };
 		74652D6234234E53AA1CEFB8 /* PlatformSockets.c */ = {isa = PBXFileReference; includeInIndex = 1; name = PlatformSockets.c; path = "../vendor/moonlight-common-c/src/PlatformSockets.c"; sourceTree = "<group>"; };
 		77273DE5AC97DF82BCF2F30F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		7A36B191C43677483430B2C7 /* StreamState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamState.swift; path = ../DuskKit/Sources/DuskKit/StreamState.swift; sourceTree = "<group>"; };
@@ -211,6 +215,7 @@
 			children = (
 				983AD4B7659F7A58A4923305 /* PullToRefreshUITests.swift */,
 				5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */,
+				71A7079703EA0CCA35852543 /* StreamWakingUITests.swift */,
 			);
 			name = AppUITests;
 			sourceTree = SOURCE_ROOT;
@@ -330,6 +335,7 @@
 				7A36B191C43677483430B2C7 /* StreamState.swift */,
 				4423CB7F612D19BB4001E56D /* Trackpad.swift */,
 				9300DEBB2C1CE3E07D5D8B9E /* StreamGeometry.swift */,
+				051E757EDA5E12B62D051A33 /* HostWaking.swift */,
 			);
 			name = DuskKit;
 			sourceTree = SOURCE_ROOT;
@@ -460,6 +466,7 @@
 			files = (
 				B010088F3EF99EE8EF8E53F8 /* PullToRefreshUITests.swift in Sources */,
 				B82CEB598A84D8FB94A83F67 /* StreamInputUITests.swift in Sources */,
+				4EB731060997454B7DE5A9BC /* StreamWakingUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -536,6 +543,7 @@
 				E4FDD79EECE721F433F5FB7B /* StreamConfiguration.m in Sources */,
 				027E785C656D0431DF6E84B0 /* VideoDecoderRenderer.m in Sources */,
 				E3577F22915A80E7BD7877AD /* StreamGeometry.swift in Sources */,
+				60B377A567F21E9F288A4271 /* HostWaking.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

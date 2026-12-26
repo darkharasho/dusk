@@ -130,6 +130,19 @@ public enum DuskError: Error, Equatable {
     /// what it needs is pairing, and offering "try again" to someone whose
     /// host has forgotten them is offering a button that cannot work.
     case notPaired(String)
+    /// The host took the request and never answered it.
+    ///
+    /// A case of its own because of what it may mean: a Mac whose display
+    /// was asleep blocks its own launch while the screen wakes, and the
+    /// right answer there is to wait and ask again rather than to put a
+    /// failure in front of someone. See ``HostWaking``.
+    case timedOut(String)
+    /// Nothing answered at the address — refused, reset, or gone.
+    ///
+    /// Ordinarily a failure to report. It is also what a host looks like for
+    /// the minute its service spends restarting, which is why ``HostWaking``
+    /// will sit through it *after* a timeout and not before one.
+    case unreachable(String)
     case undecodable(String)
 }
 
@@ -227,6 +240,13 @@ public actor Dusk {
             if reply.kind == "notPaired" {
                 throw DuskError.notPaired(
                     reply.error ?? "That machine no longer recognises this device.")
+            }
+            if reply.kind == "timedOut" {
+                throw DuskError.timedOut(
+                    reply.error ?? "That machine took the request and never answered it.")
+            }
+            if reply.kind == "unreachable" {
+                throw DuskError.unreachable(reply.error ?? "Dusk could not reach that machine.")
             }
             if reply.kind == "usePin" {
                 throw DuskError.usePin(reply.error ?? "That machine would not pair without a PIN.")

@@ -81,6 +81,16 @@ final class StreamViewController: UIViewController {
     /// Whether the app was put away while a stream was running, so coming
     /// back knows to reconnect rather than sit on a frozen frame.
     private var interrupted = false
+    /// Which OS the host last said it runs, kept across the tries of one
+    /// attempt: it is what decides whether a launch that went unanswered is
+    /// worth waiting out. See ``HostWaking``.
+    private var hostOS: String?
+    /// The waiting-out of a machine that was asleep, for this attempt. Nil
+    /// until something fails, and cleared by every fresh `connect()`.
+    private var waking: HostWaking?
+    /// When this attempt's first launch was asked for, by the clock that
+    /// does not move when the system's does.
+    private var attemptStartedAt: TimeInterval = 0
 
     #if DEBUG
         /// Which of the stream's screens to show without a host. See
@@ -228,6 +238,8 @@ final class StreamViewController: UIViewController {
         attempt += 1
         let mine = attempt
         progress = StreamProgress()
+        waking = nil
+        attemptStartedAt = ProcessInfo.processInfo.systemUptime
         render()
 
         #if DEBUG
@@ -237,8 +249,24 @@ final class StreamViewController: UIViewController {
             }
         #endif
 
-        Task { [weak self] in
-            guard let self else { return }
+        Task { [weak self] in await self?.launch(mine) }
+    }
+
+    /// One attempt at starting a stream, including waiting for a machine
+    /// that was asleep.
+    ///
+    /// A loop rather than a recursive `connect()` because the two things a
+    /// retry must *not* reset are the ones `connect()` resets: the progress,
+    /// so the view stays on the connecting screen rather than flashing
+    /// through it, and ``waking``, which is where the deadline lives. See
+    /// ``HostWaking`` for what the retrying is for.
+    ///
+    /// Never two launches at once: this is one task, each try is awaited,
+    /// and `attempt` abandons the whole loop the moment anything else starts
+    /// or the screen is closed.
+    private func launch(_ mine: Int) async {
+        while true {
+            guard mine == attempt, !hasLeft else { return }
             do {
                 // What the host will stream at for a screen this size. It
                 // answers with the nearest it can manage, which on a host
@@ -249,8 +277,14 @@ final class StreamViewController: UIViewController {
                 // Not answering is not a reason to give up: a machine whose
                 // Dusk is closed, or whose firewall passes only the stream,
                 // still streams. 1080p is a size every host can encode.
+                //
+                // Asked again before *every* try, not just the first: on a
+                // Mac this is the request that wakes the display, and the
+                // display going back to sleep between tries is the failure
+                // being waited out in the first place.
                 let screen = try? await dusk.hostScreen(machine.address, fitting: wantedSize)
-                guard mine == attempt else { return }
+                guard mine == attempt, !hasLeft else { return }
+                if let os = screen?.os { hostOS = os }
                 // 1080p is a size every host can encode — and one an AMD
                 // card on Linux pads, which is why the codec offer is
                 // decided from the answer rather than fixed.
@@ -258,7 +292,7 @@ final class StreamViewController: UIViewController {
                 let settings = StreamSettings.forStream(
                     size: answered,
                     network: .seen(rttMs: machine.rttMs, throughTunnel: false),
-                    videoFormats: StreamSettings.formats(forAnswered: answered, hostOS: screen?.os))
+                    videoFormats: StreamSettings.formats(forAnswered: answered, hostOS: hostOS))
                 self.settings = settings
 
                 let target = StreamTarget(
@@ -266,8 +300,14 @@ final class StreamViewController: UIViewController {
                     identity: identity,
                     serverCertPem: machine.serverCertPem)
                 let extra = String(cString: LiGetLaunchUrlQueryParameters())
-                let session = try await dusk.beginStream(target, settings, extraQuery: extra)
+                // Before the request rather than after it. A launch that
+                // times out on this device may well have *worked* on the
+                // host — the measured macOS hang is a reply that never
+                // comes, not a request that never arrived — so leaving must
+                // still send a cancel, and the next try rejoins with
+                // `/resume` because the host says it is busy.
                 needsCancel = true
+                let session = try await dusk.beginStream(target, settings, extraQuery: extra)
                 guard mine == attempt else {
                     // Closed while the host was starting it. Nobody else will
                     // tell the host; an attempt that was merely replaced will
@@ -279,15 +319,47 @@ final class StreamViewController: UIViewController {
 
                 // Which name Super goes by over there, so the key is labelled
                 // with the word on the keyboard somebody is used to.
-                controls.metaKeyName = (screen?.os?.lowercased() == "macos") ? "Cmd" : "Win"
+                controls.metaKeyName = (hostOS?.lowercased() == "macos") ? "Cmd" : "Win"
 
                 start(session, settings)
+                return
             } catch {
-                guard mine == attempt else { return }
-                progress.failed(StreamFailure.from(error))
-                render()
+                guard mine == attempt, !hasLeft else { return }
+                switch wakingDecision(after: error) {
+                case .waitAndRetry(let after):
+                    progress.isWaking()
+                    render()
+                    try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
+                    continue
+                case .gaveUpWaking:
+                    progress.failed(.didNotWake)
+                    render()
+                    return
+                case .report:
+                    progress.failed(StreamFailure.from(error))
+                    render()
+                    return
+                }
             }
         }
+    }
+
+    /// Whether to wait this failure out, keeping one decision per attempt.
+    ///
+    /// The budget runs from when the attempt started, not from this
+    /// failure: the first launch's own thirty seconds of waiting for an
+    /// answer are part of the minute or two being waited out, and starting
+    /// the clock afterwards would spend it twice.
+    ///
+    /// `systemUptime` rather than a date, because this is a duration and a
+    /// clock that moves — a time zone, an NTP step — must not end the wait
+    /// or extend it.
+    private func wakingDecision(after error: Error) -> HostWaking.Next {
+        if waking == nil {
+            waking = HostWaking(hostOS: hostOS, startedAt: attemptStartedAt)
+        }
+        return waking?.after(
+            HostWaking.Outcome(error), at: ProcessInfo.processInfo.systemUptime) ?? .report
     }
 
     /// What size to ask the host for: this view, in real pixels.
@@ -427,6 +499,10 @@ final class StreamViewController: UIViewController {
             switch progress.state {
             case .connecting(let stage):
                 status.showConnecting(to: machine.name, stage: stage)
+                video.isHidden = true
+                controls.isHidden = true
+            case .waking:
+                status.showWaking(to: machine.name)
                 video.isHidden = true
                 controls.isHidden = true
             case .streaming:
@@ -587,6 +663,12 @@ final class StreamViewController: UIViewController {
             switch screen {
             case .connecting:
                 progress.stage("RTSP handshake")
+            case .waking:
+                // The screen a sleeping Mac puts up, which is the one with
+                // no host at all to produce it on demand.
+                progress.isWaking()
+            case .didNotWake:
+                progress.failed(.didNotWake)
             case .failed:
                 progress.failed(
                     StreamFailure(

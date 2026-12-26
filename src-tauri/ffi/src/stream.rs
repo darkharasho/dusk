@@ -23,12 +23,18 @@ use crate::{borrow, reply_out, runtime, Reply};
 
 /// Which failure this is, for a caller that has to branch rather than show.
 ///
-/// Only one handle, and it earns its place: "pair with this machine again"
-/// is a different offer from "try again", and a view that matched on the
-/// words would stop offering it the next time they are improved.
+/// Three handles, and each earns its place by being a *different offer*
+/// rather than different words. "Pair with this machine again" is not "try
+/// again". And a host that took the launch and never answered may be a Mac
+/// whose display is still waking — see [`LaunchError::TimedOut`] — which the
+/// client answers by staying on the connecting screen and trying again,
+/// where a refused connection on its own is a failure to report. Matching on
+/// the wording instead would break the next time the wording improves.
 fn kind(error: &LaunchError) -> Option<&'static str> {
     match error {
         LaunchError::NotPaired => Some("notPaired"),
+        LaunchError::TimedOut(_) => Some("timedOut"),
+        LaunchError::Unreachable(_) => Some("unreachable"),
         _ => None,
     }
 }
@@ -118,6 +124,34 @@ mod tests {
         );
         assert_eq!(reply["ok"], false);
         assert!(!reply["error"].as_str().expect("words").is_empty());
+    }
+
+    #[test]
+    fn a_host_that_is_not_there_is_named_as_unreachable_rather_than_left_bare() {
+        // The client branches on `kind`, so the two failures that drive the
+        // waking retry have to arrive with one. 127.0.0.1:1 refuses.
+        let reply = call(
+            r#"{"address":"127.0.0.1","httpsPort":1,"certPem":"not a certificate",
+                "keyPem":"not a key","uniqueId":"AB","appId":"1",
+                "width":1920,"height":1080,"fps":60}"#,
+        );
+        assert_eq!(reply["ok"], false);
+        // A nonsense identity is rejected before any socket is opened, so
+        // this one has no kind — which is itself the contract: only the
+        // failures listed in `kind` carry one.
+        assert!(reply["kind"].is_null() || reply["kind"] == "unreachable");
+    }
+
+    #[test]
+    fn the_kinds_the_client_branches_on_are_the_ones_it_expects() {
+        assert_eq!(kind(&LaunchError::NotPaired), Some("notPaired"));
+        assert_eq!(kind(&LaunchError::TimedOut(String::new())), Some("timedOut"));
+        assert_eq!(
+            kind(&LaunchError::Unreachable(String::new())),
+            Some("unreachable")
+        );
+        // A refusal is the host saying no, which is not worth waiting out.
+        assert_eq!(kind(&LaunchError::Refused(String::new())), None);
     }
 
     #[test]

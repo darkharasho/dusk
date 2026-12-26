@@ -5,7 +5,8 @@ import UIKit
 
 /// What is over the picture when there is no picture.
 ///
-/// Two states and no third: connecting, which says what it is waiting on,
+/// Three states and no fourth: connecting, which says what it is waiting on;
+/// waking, which is a connecting that is going to take a while and says so;
 /// and failed, which says why in words and offers Try again and Close. There
 /// is no "connected" state here — a stream that is working is a picture with
 /// nothing over it.
@@ -19,6 +20,13 @@ final class StreamStatusView: UIView {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = DuskButton("Try again", kind: .primary)
     private let close = DuskButton("Close", kind: .ghost)
+    /// The way out of a connect that is taking too long.
+    ///
+    /// Its own button rather than showing Close while connecting: this is a
+    /// thing in progress being stopped, and "Cancel" is the word for that.
+    /// Without it there was no way off this screen at all short of killing
+    /// the app — a launch into a sleeping Mac can sit here for two minutes.
+    private let cancel = DuskButton("Cancel", kind: .ghost)
     private let buttons = UIStackView()
 
     override init(frame: CGRect) {
@@ -41,11 +49,13 @@ final class StreamStatusView: UIView {
         spinner.color = DuskInk.accent
         retry.addTarget(self, action: #selector(tappedRetry), for: .touchUpInside)
         close.addTarget(self, action: #selector(tappedClose), for: .touchUpInside)
+        cancel.addTarget(self, action: #selector(tappedClose), for: .touchUpInside)
 
         buttons.axis = .horizontal
         buttons.spacing = 12
         buttons.addArrangedSubview(retry)
         buttons.addArrangedSubview(close)
+        buttons.addArrangedSubview(cancel)
 
         let stack = UIStackView(arrangedSubviews: [spinner, title, detail, buttons])
         stack.axis = .vertical
@@ -87,7 +97,24 @@ final class StreamStatusView: UIView {
         title.text = "Connecting to \(name)"
         detail.text = stage.map { "\($0.prefix(1).capitalized)\($0.dropFirst())…" } ?? "Asking…"
         detail.textColor = DuskInk.textFaint
-        buttons.isHidden = true
+        showButtons(retry: false, close: false, cancel: true)
+    }
+
+    /// Connecting still, and the machine was asleep.
+    ///
+    /// A paragraph rather than a progress label, because what somebody needs
+    /// to know is that nothing is wrong and roughly how long to give it. A
+    /// spinner on its own for two minutes reads as a hang.
+    func showWaking(to name: String) {
+        isHidden = false
+        spinner.isHidden = false
+        spinner.startAnimating()
+        title.text = "Waking \(name)"
+        detail.text =
+            "This machine was asleep. Dusk has woken its screen and is waiting for it to come "
+            + "up, then it will try again. This can take a minute or two."
+        detail.textColor = DuskInk.textDim
+        showButtons(retry: false, close: false, cancel: true)
     }
 
     /// Failed, and why.
@@ -98,11 +125,17 @@ final class StreamStatusView: UIView {
         title.text = failure.needsPairing ? "\(name) does not recognise this device" : "\(name) is not streaming"
         detail.text = failure.reason
         detail.textColor = DuskInk.textDim
-        buttons.isHidden = false
         // No Try again where trying again cannot work. The button would do
         // the same thing and fail the same way, and offering it is worse
         // than saying what has to happen instead.
-        retry.isHidden = !failure.worthRetrying
+        showButtons(retry: failure.worthRetrying, close: true, cancel: false)
+    }
+
+    private func showButtons(retry wantsRetry: Bool, close wantsClose: Bool, cancel wantsCancel: Bool) {
+        buttons.isHidden = !(wantsRetry || wantsClose || wantsCancel)
+        retry.isHidden = !wantsRetry
+        close.isHidden = !wantsClose
+        cancel.isHidden = !wantsCancel
     }
 
     func hide() {

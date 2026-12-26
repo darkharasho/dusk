@@ -38,6 +38,11 @@ final class PullToRefresh {
     private let control = UIRefreshControl()
     private weak var scrollView: UIScrollView?
     private var refreshing = false
+    /// Pulls started, and the last one whose work ended. Numbered because
+    /// work that outlives the cap ends during some later pull, and must not
+    /// be taken for that one's.
+    private var pulls = 0
+    private var ended = 0
 
     init(scrollView: UIScrollView) {
         self.scrollView = scrollView
@@ -97,15 +102,20 @@ final class PullToRefresh {
             // Capped rather than awaited to the end: a sweep waits on hosts
             // that may never answer, and the spinner is a promise about this
             // pull, not about the network.
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await self.onRefresh?() }
-                group.addTask { try? await Task.sleep(for: Self.cap) }
-                await group.next()
-                group.cancelAll()
+            //
+            // Not a task group: one waits for every child before it returns,
+            // cancelled or not, so the cap would never have been one.
+            pulls += 1
+            let pull = pulls
+            Task { @MainActor in
+                await self.onRefresh?()
+                self.ended = max(self.ended, pull)
             }
-            let spent = ContinuousClock.now - started
-            if spent < Self.floor {
-                try? await Task.sleep(for: Self.floor - spent)
+            while true {
+                let spent = ContinuousClock.now - started
+                if spent >= Self.cap { break }
+                if ended >= pull && spent >= Self.floor { break }
+                try? await Task.sleep(for: .milliseconds(50))
             }
             control.endRefreshing()
             refreshing = false

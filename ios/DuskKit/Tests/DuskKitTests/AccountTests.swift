@@ -368,6 +368,24 @@ struct FoldingTests {
         #expect(HostRegistry.visible([first, second, third]).count == 1)
     }
 
+    /// One card, but every address: away from home the first one published
+    /// may be dead here and a later one the way in.
+    @Test("Every address of a machine that answers nowhere is tried")
+    func everyAddressOfASilentMachineIsTried() {
+        let lan = machine("10.0.0.5", uniqueID: nil, rtt: nil, publishedBy: "m-workshop")
+        let vpn = machine("100.64.0.2", uniqueID: nil, rtt: nil, publishedBy: "m-workshop")
+        #expect(HostRegistry.worthProbing([lan, vpn]).count == 2)
+
+        // Some other machine at the LAN address here is not this one.
+        let stranger = machine("10.0.0.5", uniqueID: "CCCC", rtt: 3, publishedBy: "m-workshop")
+        #expect(HostRegistry.worthProbing([stranger, vpn]).count == 2)
+
+        // Once it answers at one, the dead one is left alone.
+        var found = machine("100.64.0.2", uniqueID: "AAAA", rtt: 30, publishedBy: "m-workshop")
+        found.machineID = "m-workshop"
+        #expect(HostRegistry.worthProbing([lan, found]).map(\.address) == ["100.64.0.2"])
+    }
+
     /// Discovery's own cards are never hidden: they are the ones that know
     /// an address really reaches something.
     @Test("A card discovery found is always shown")

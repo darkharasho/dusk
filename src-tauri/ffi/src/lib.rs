@@ -403,13 +403,16 @@ fn merge(tls: Option<HostOut>, plain: Option<HostOut>) -> Option<HostOut> {
             // The one thing only the TLS probe can say.
             pairing: tls.pairing,
             authenticated: tls.authenticated,
+            // A 401 carries no state, and no state reads as idle. So an
+            // answer with no id has said nothing about being busy either.
+            activity: if tls.unique_id.is_none() {
+                plain.activity
+            } else {
+                tls.activity
+            },
             // Whichever actually said something. A 401 says none of these.
             unique_id: tls.unique_id.or(plain.unique_id),
             hostname: tls.hostname.or(plain.hostname),
-            activity: match tls.activity {
-                Activity::Unknown => plain.activity,
-                known => known,
-            },
             details: merge_details(tls.details, plain.details),
             // The round trip that was actually measured against the port a
             // stream will use.
@@ -740,6 +743,13 @@ mod tests {
         assert_eq!(merged.activity, Activity::Idle);
         assert_eq!(merged.details.app_version.as_deref(), Some("7.1.431.0"));
         assert_eq!(merged.details.local_ip.as_deref(), Some("192.168.1.40"));
+    }
+
+    #[test]
+    fn an_unpaired_host_that_is_busy_reads_as_busy() {
+        let busy = PLAIN.replace("SUNSHINE_SERVER_FREE", "SUNSHINE_SERVER_BUSY");
+        let merged = merge(Some(host(UNPAIRED, true)), Some(host(&busy, false))).unwrap();
+        assert!(matches!(merged.activity, Activity::Hosting { .. }));
     }
 
     #[test]

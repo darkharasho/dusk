@@ -212,6 +212,27 @@ public final class HostRegistry {
         }
     }
 
+    /// Which addresses to ask on this sweep.
+    ///
+    /// Not the same as which cards to show. A probe that goes nowhere costs
+    /// a second and a half, so an address that does not reach a machine from
+    /// here is left alone while that machine answers at another. But while it
+    /// answers *nowhere*, every address it published has to be tried: away
+    /// from home the first may be a LAN address that is dead here and the
+    /// second the VPN one that works, and asking only the one on the card
+    /// would never find it.
+    ///
+    /// Only the machine's own word counts as answering. Some other machine
+    /// at a published address, on some other network, must not stop the
+    /// rest from being tried.
+    static func worthProbing(_ machines: [Machine]) -> [Machine] {
+        let answering = Set(machines.filter(\.isOnline).compactMap(\.machineID))
+        return machines.filter { machine in
+            guard let claim = machine.publishedBy, !machine.isOnline else { return true }
+            return !answering.contains(claim)
+        }
+    }
+
     /// Browse, and keep probing whatever is found until cancelled.
     public func start(every interval: Duration = .seconds(5)) {
         guard pollTask == nil else { return }
@@ -560,11 +581,7 @@ public final class HostRegistry {
         // Snapshot the addresses: probing is slow and `machines` may gain
         // entries from the browser while this runs.
         //
-        // Only the ones worth asking. Every probe is a blocking call with a
-        // second and a half of timeout behind it, and a published address
-        // that cannot be reached from here would spend that on every sweep
-        // for a machine that is plainly answering somewhere else.
-        let addresses = Self.visible(machines).map(\.address)
+        let addresses = Self.worthProbing(machines).map(\.address)
         await withTaskGroup(of: (String, Result<Host, Error>).self) { group in
             for address in addresses {
                 group.addTask { [dusk, identity] in

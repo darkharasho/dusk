@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Dusk, type AccountView, type GridState, type Machine } from "./dusk";
 import { Icon } from "../components/Icon";
@@ -57,6 +57,9 @@ export function App() {
   const [failure, setFailure] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [pairing, setPairing] = useState<Pairing | null>(null);
+  /** Counts up whenever a pairing starts or its sheet closes, so one that is
+   *  still running can tell it has been dismissed. */
+  const pairAttempt = useRef(0);
   const [tab, setTab] = useState<Tab>("machines");
   const [section, setSection] = useState<SettingsSection>("account");
   const [account, setAccount] = useState<AccountView | null>(null);
@@ -116,17 +119,21 @@ export function App() {
    * Only when that will not have it is anyone shown a PIN.
    */
   const beginPairing = useCallback(async (machine: Machine) => {
+    const attempt = ++pairAttempt.current;
     if (machine.mine) {
       setPairing({ machine, pin: "", state: "trying" });
       try {
         const { paired } = await Dusk.pairQuietly({ address: machine.address });
         if (paired) {
-          setPairing((p) => (p ? { ...p, state: "done" } : null));
+          if (attempt === pairAttempt.current) setPairing({ machine, pin: "", state: "done" });
           return;
         }
       } catch {
         // Fall through to the PIN, which is the whole point of having one.
       }
+      // Closed while that was being tried: a PIN now would open the sheet
+      // again on someone who has just dismissed it.
+      if (attempt !== pairAttempt.current) return;
     }
     const { pin } = await Dusk.generatePin();
     setPairing({ machine, pin, state: "waiting" });
@@ -140,6 +147,11 @@ export function App() {
         p ? { ...p, state: wrongPin ? "wrongPin" : "failed", why: reason(err) } : null,
       );
     }
+  }, []);
+
+  const closePairing = useCallback(() => {
+    pairAttempt.current += 1;
+    setPairing(null);
   }, []);
 
   const machines = sorted(state.machines);
@@ -308,7 +320,7 @@ export function App() {
           onClose={() => setAdding(false)}
         />
       )}
-      {pairing && <PairSheet pairing={pairing} onClose={() => setPairing(null)} />}
+      {pairing && <PairSheet pairing={pairing} onClose={closePairing} />}
     </>
   );
 }

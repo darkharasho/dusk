@@ -33,6 +33,35 @@ def group_for(project, path)
   project.main_group.find_subpath(path, true).tap { |g| g.set_source_tree('SOURCE_ROOT') }
 end
 
+# Drop sources that are no longer on disk.
+#
+# Everything below only ever *adds*, which is right for a script that runs
+# after `cap sync` — but it means a renamed or deleted Swift file leaves a
+# reference behind, and Xcode fails the build on an input it cannot find
+# rather than ignoring it. Only Swift is pruned, and only by whether the
+# file exists: the C sources come from a submodule that is either checked
+# out or aborted on above, and the XCFramework is a build product.
+def prune_missing(target)
+  gone = target.source_build_phase.files.select do |build_file|
+    ref = build_file.file_ref
+    # `real_path` resolves the reference through its group, which is the
+    # only way to get this right: the app's own sources are referenced by
+    # bare name inside a group whose path is already `App`.
+    next false unless ref&.path.to_s.end_with?('.swift')
+
+    !File.exist?(ref.real_path)
+  end
+  gone.each do |build_file|
+    name = File.basename(build_file.file_ref.path.to_s)
+    build_file.file_ref.remove_from_project
+    build_file.remove_from_project
+    yield name
+  end
+end
+
+removed = []
+prune_missing(target) { |name| removed << name }
+
 # ---- DuskKit's Swift, compiled into the app target.
 sources = Dir[File.join(ROOT, 'ios/DuskKit/Sources/DuskKit/*.swift')].sort
 group = group_for(project, 'DuskKit')
@@ -217,6 +246,8 @@ Dir[File.join(ROOT, "ios/App/#{UI_TESTS}/*.swift")].sort.each do |abs|
   added << File.basename(abs)
 end
 
+prune_missing(ui) { |name| removed << name }
+
 ui.build_configurations.each do |config|
   s = config.build_settings
   s['SWIFT_VERSION'] = '5.0'
@@ -245,4 +276,7 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts added.empty? ? 'already wired' : "wired: #{added.join(', ')}"
+notes = []
+notes << "wired: #{added.join(', ')}" unless added.empty?
+notes << "dropped: #{removed.join(', ')}" unless removed.empty?
+puts notes.empty? ? 'already wired' : notes.join('; ')

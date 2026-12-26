@@ -28,9 +28,6 @@ import UIKit
     enum StreamPreview {
         enum Screen: String {
             case connecting, waking, failed, didNotWake, unpaired, streaming, keyboard
-            /// Streaming a session this device *joined*, which is the only
-            /// one whose tray offers End session.
-            case joined
         }
 
         /// Which screen was asked for, if any.

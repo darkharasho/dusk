@@ -119,7 +119,7 @@ final class SessionCloser {
                 // gone and this is the only place left to say it. Which
                 // machine may still be holding a session is something a
                 // person can act on; the error behind it is not.
-                if failed { notice?(SessionHold.couldNotClose(machine: name)) }
+                if failed { notice?(SessionGrace.couldNotClose(machine: name)) }
             }
             keepAwake.end()
         }

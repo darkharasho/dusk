@@ -105,26 +105,12 @@ final class StreamInputUITests: XCTestCase {
         XCTAssertNil(text.range(of: #"\d+\.\d+\.\d+\.\d+"#, options: .regularExpression))
         XCTAssertFalse(text.contains("Workshop"))
 
-        // A session this device started: Disconnect closes it on the host,
-        // so a second button that also closes it is not offered.
+        // One way out: leaving on purpose ends the session, so there is no
+        // second button that also ends it.
         XCTAssertTrue(app.buttons["Disconnect"].exists)
         XCTAssertFalse(
             app.buttons["End session"].exists,
-            "End session is for a session we joined, where Disconnect leaves it running")
-    }
-
-    /// A session that was already running when this device arrived.
-    func testAJoinedSessionOffersEndSessionAsWell() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-dusk-stream-preview", "joined"]
-        app.launch()
-
-        let endSession = app.buttons["End session"].firstMatch
-        XCTAssertTrue(
-            endSession.waitForExistence(timeout: 30),
-            "a session we joined needs a way to close it on purpose")
-        attach(XCUIScreen.main.screenshot(), named: "tray-joined")
-        XCTAssertTrue(app.buttons["Disconnect"].exists)
+            "Disconnect already closes the session; a second control for it is one too many")
     }
 
     private func attach(_ screenshot: XCUIScreenshot, named name: String) {

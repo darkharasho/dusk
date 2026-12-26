@@ -48,7 +48,6 @@
 		6B04F526943D5E3CE7D45D1E /* DuskInk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A5B8A52D61FB507051C542 /* DuskInk.swift */; };
 		6DEE5D1B806D49313EB8B48B /* PlatformCrypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 128F8273CFA637915A2DA51A /* PlatformCrypto.c */; };
 		7340B93510160D8E9131A99B /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD317D0EC3C76D7DE556653 /* MainViewController.swift */; };
-		74A15B754EB9C034B570C452 /* SessionHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = D020D7CE363662F76B7F0E0B /* SessionHold.swift */; };
 		766F76C64F9B8857F3538AE6 /* MastheadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EB694C4FF746DFBEA8AB5B0 /* MastheadView.swift */; };
 		7ABC19CBAF240A9D93CDD67E /* callbacks.c in Sources */ = {isa = PBXBuildFile; fileRef = 3DE413456AACF4D69248E7AD /* callbacks.c */; };
 		7BC7F41C5DFAB5C303373959 /* StreamControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E275A611EF9DEDD60B327A5 /* StreamControls.swift */; };
@@ -57,6 +56,7 @@
 		808108927334EEE044258240 /* unix.c in Sources */ = {isa = PBXBuildFile; fileRef = C10C7477898133FFB8793E3A /* unix.c */; };
 		828CF68640BBE269A77748EE /* Dusk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A6355C16F0B4875481A8A9 /* Dusk.swift */; };
 		83F223838FCB7DA3BAC621C0 /* HostScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1386FA5600EDF1E4439D6D /* HostScreen.swift */; };
+		843609D3276E0BEE047C66B7 /* SessionGrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F360746DC1CBA691224AC52 /* SessionGrace.swift */; };
 		869A9B0FB7393DA05BA4C077 /* DuskAudioRenderer.m in Sources */ = {isa = PBXBuildFile; fileRef = BFAB84F44C01EDAD0C88542D /* DuskAudioRenderer.m */; };
 		8EDE0FEA569A9F4D4FE09F7F /* compress.c in Sources */ = {isa = PBXBuildFile; fileRef = A31F0BAAF43308E4BA724398 /* compress.c */; };
 		90A9B1C144152DA2E08557C8 /* RtpAudioQueue.c in Sources */ = {isa = PBXBuildFile; fileRef = 13EBA0CAEB97919EBBE4EF69 /* RtpAudioQueue.c */; };
@@ -126,6 +126,7 @@
 		3DD317D0EC3C76D7DE556653 /* MainViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		3DE413456AACF4D69248E7AD /* callbacks.c */ = {isa = PBXFileReference; includeInIndex = 1; name = callbacks.c; path = "../vendor/moonlight-common-c/enet/callbacks.c"; sourceTree = "<group>"; };
 		3F1CF2E284C26121582FD6AB /* AudioStream.c */ = {isa = PBXFileReference; includeInIndex = 1; name = AudioStream.c; path = "../vendor/moonlight-common-c/src/AudioStream.c"; sourceTree = "<group>"; };
+		3F360746DC1CBA691224AC52 /* SessionGrace.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SessionGrace.swift; path = ../DuskKit/Sources/DuskKit/SessionGrace.swift; sourceTree = "<group>"; };
 		421B905CD6BD4DD7832BF860 /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4423CB7F612D19BB4001E56D /* Trackpad.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Trackpad.swift; path = ../DuskKit/Sources/DuskKit/Trackpad.swift; sourceTree = "<group>"; };
 		44312B7B5FCB7889E5F3B01E /* InputStream.c */ = {isa = PBXFileReference; includeInIndex = 1; name = InputStream.c; path = "../vendor/moonlight-common-c/src/InputStream.c"; sourceTree = "<group>"; };
@@ -183,7 +184,6 @@
 		C6B7896216A20D020A6F2802 /* Misc.c */ = {isa = PBXFileReference; includeInIndex = 1; name = Misc.c; path = "../vendor/moonlight-common-c/src/Misc.c"; sourceTree = "<group>"; };
 		CCCD93F3FC39ADEA66FACCE8 /* SimpleStun.c */ = {isa = PBXFileReference; includeInIndex = 1; name = SimpleStun.c; path = "../vendor/moonlight-common-c/src/SimpleStun.c"; sourceTree = "<group>"; };
 		CF1386FA5600EDF1E4439D6D /* HostScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostScreen.swift; path = ../DuskKit/Sources/DuskKit/HostScreen.swift; sourceTree = "<group>"; };
-		D020D7CE363662F76B7F0E0B /* SessionHold.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SessionHold.swift; path = ../DuskKit/Sources/DuskKit/SessionHold.swift; sourceTree = "<group>"; };
 		D70933DB7A1CB306134B447B /* ConnectionTester.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ConnectionTester.c; path = "../vendor/moonlight-common-c/src/ConnectionTester.c"; sourceTree = "<group>"; };
 		D7B4B98082D271F96926BEE3 /* StreamStatusView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamStatusView.swift; sourceTree = "<group>"; };
 		D8DF0AEBF4B5CBEE370782EC /* ByteBuffer.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ByteBuffer.c; path = "../vendor/moonlight-common-c/src/ByteBuffer.c"; sourceTree = "<group>"; };
@@ -347,7 +347,7 @@
 				051E757EDA5E12B62D051A33 /* HostWaking.swift */,
 				B04BE56E00A25DFB059E08A5 /* HostAddress.swift */,
 				7A91253CEA8C8E8DE141775B /* StreamDetails.swift */,
-				D020D7CE363662F76B7F0E0B /* SessionHold.swift */,
+				3F360746DC1CBA691224AC52 /* SessionGrace.swift */,
 			);
 			name = DuskKit;
 			sourceTree = SOURCE_ROOT;
@@ -558,8 +558,8 @@
 				60B377A567F21E9F288A4271 /* HostWaking.swift in Sources */,
 				2F0AECC022D0F9028F490AC2 /* HostAddress.swift in Sources */,
 				7E3F38525191DF7479D687DA /* StreamDetails.swift in Sources */,
-				74A15B754EB9C034B570C452 /* SessionHold.swift in Sources */,
 				567A02B2E5381E0FA78AF89B /* SessionCloser.swift in Sources */,
+				843609D3276E0BEE047C66B7 /* SessionGrace.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

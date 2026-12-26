@@ -100,8 +100,8 @@ measured saving rather than a preference:
 3. Hand the RTSP session URL, the `appversion` and the session's input key to
    `LiStartConnection`.
 4. On the way out: let go of anything held and stop the connection, then
-   `GET /cancel` if this device is the reason the session exists — see "A
-   session a client starts is a client's to close".
+   `GET /cancel`, because leaving on purpose ends the session — see
+   "Leaving on purpose ends the session".
 
 The Desktop app's id is read from the host's own app list, because Sunshine
 numbers it differently on every machine.
@@ -267,7 +267,7 @@ that way: `sops` is the flag it checks before it will **resize the display it
 is capturing**, which is the whole of what this client wants from a host. It
 is sent as 1 now.
 
-### A session a client starts is a client's to close
+### Leaving on purpose ends the session
 
 The failure, in full, because none of it is obvious from the phone: a phone
 opened a desktop on a Windows host, streamed, and left. The host kept the
@@ -276,25 +276,21 @@ never restored the displays it had changed for it. The machine's real
 monitor stayed off, leaving only the virtual screen. This is not a tidiness
 problem.
 
-So the rule is **a session this device started must not be left behind**,
-and its opposite is equally true: a session this device merely joined was
-somebody else's first, and closing that takes their desktop away.
-`DuskKit.SessionHold` is where the two live.
+The desktop settled the rule at v0.3.75 and the phone matches it:
 
-- **The first reply decides.** A launch is ours, a resume is somebody
-  else's — and every reconnect after it keeps that first answer. Try again,
-  coming back from the background, and the retries that wait out a sleeping
-  Mac all *resume* the session this device just made, and reading each
-  answer afresh is exactly how a session we started comes to look like one
-  we joined.
-- **A launch that timed out counts as ours.** The macOS hang is a reply
-  that never comes rather than a request that never arrives, so it may well
-  have created a session. One pointless `/cancel` is a far cheaper mistake
-  than a monitor left off.
-- **Disconnect closes a session we started** and leaves one we joined
-  running. **End session** appears in the tray only in the second case,
-  because in the first Disconnect already does it and two controls doing
-  one thing is a control nobody trusts.
+- **Leaving on purpose ends the session.** Disconnect, Close on a failure,
+  Cancel while it is connecting — if a launch has gone out that the host
+  may have acted on, going back to the grid sends `/cancel`. One way out,
+  one outcome, and no second button beside it.
+- **A connection that drops keeps it.** A drop does not leave this screen
+  on its own, so what it leaves behind is still there for **Try again** to
+  rejoin — which is the whole reason resuming exists.
+
+`DuskKit.SessionGrace` holds the two things that are not obvious from
+either sentence: that a launch counts from the moment it is *sent* rather
+than when it answers — the macOS hang is a reply that never comes, and one
+pointless `/cancel` is far cheaper than a monitor left off — and how long
+the app may be away before the grace runs out.
 
 ### Making a cancel actually arrive
 
@@ -317,9 +313,8 @@ screen was dismissed. Every part of that was wrong:
 
 **Going away** keeps today's quick rejoin for a short absence: the session
 staying open is what makes coming straight back a resume rather than a
-relaunch. Past `SessionHold.patience` — 20 seconds — or the moment iOS says
-the background time is nearly up, a session this device started is closed
-instead. iOS gives roughly 30 seconds, so the decision has to be well
+relaunch. Past `SessionGrace.patience` — 20 seconds — or the moment iOS says
+the background time is nearly up, the session is closed instead. iOS gives roughly 30 seconds, so the decision has to be well
 inside it. Coming back after that starts a fresh session, which is right:
 there is nothing over there to resume. `applicationWillTerminate` makes a
 blocking best effort, because a detached task started there dies with the

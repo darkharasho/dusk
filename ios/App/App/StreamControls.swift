@@ -9,11 +9,8 @@ import UIKit
 /// fills the screen; anything permanent over it is covering something
 /// someone wants to look at. So: one handle, and everything else behind it.
 protocol StreamControlsDelegate: AnyObject {
-    /// Leave the stream. The host keeps the session, so any machine can
-    /// resume it.
+    /// Leave the stream, which closes the session on the host.
     func controlsDidTapDisconnect(_ controls: StreamControls)
-    /// Leave the stream *and* close it on the host.
-    func controlsDidTapEndSession(_ controls: StreamControls)
     func controlsDidToggleFillScreen(_ controls: StreamControls)
     func controls(_ controls: StreamControls, didTap key: StreamInput.Key,
                   modifiers: StreamInput.Modifiers)
@@ -42,13 +39,6 @@ final class StreamControls: UIView {
     private var trayVisible = false
     private var metaButton: DuskButton?
     private var fillButton: DuskButton?
-    private var endSessionButton: DuskButton?
-
-    /// Whether the tray offers to close the session on the host as well as
-    /// leaving it. Set by the view controller; see ``SessionHold``.
-    var offersEndSession: Bool = false {
-        didSet { endSessionButton?.isHidden = !offersEndSession }
-    }
     private let scroll = UIScrollView()
     private let detail = UILabel()
     /// Holds the keys and the Details panel, one way up or the other. See
@@ -157,22 +147,12 @@ final class StreamControls: UIView {
         tray.translatesAutoresizingMaskIntoConstraints = false
         addSubview(tray)
 
-        // Two outcomes, two buttons, as on the desktop. Leaving keeps the
-        // session up for any machine to resume — which matters because
-        // another device may be using it — and ending it is the one that
-        // closes it. Only the second is marked dangerous now, because only
-        // the second takes anything away.
-        let disconnect = DuskButton("Disconnect")
+        // One way out, as on the desktop since v0.3.75: leaving a stream on
+        // purpose ends the session. Dangerous, because it does end it — a
+        // connection that drops is the case that keeps one, and nothing in
+        // this tray is how that happens.
+        let disconnect = DuskButton("Disconnect", kind: .danger)
         disconnect.addTarget(self, action: #selector(tappedDisconnect), for: .touchUpInside)
-
-        // Shown only for a session this device *joined*, where Disconnect
-        // leaves it running for whoever was already watching it. On a
-        // session this device started, Disconnect closes it and a second
-        // button that also closes it is two controls doing one thing.
-        let endSession = DuskButton("End session", kind: .danger)
-        endSession.addTarget(self, action: #selector(tappedEndSession), for: .touchUpInside)
-        endSessionButton = endSession
-        endSession.isHidden = !offersEndSession
 
         // Two rows, because the keys divide in two: the ones that are held
         // with something else, and the ones that do something on their own.
@@ -217,7 +197,7 @@ final class StreamControls: UIView {
 
         let stack = UIStackView(
             arrangedSubviews: [
-                modifiers, keys, row([fill, typing]), row([disconnect, endSession]),
+                modifiers, keys, row([fill, typing]), row([disconnect]),
             ])
         stack.axis = .vertical
         stack.spacing = 10
@@ -360,10 +340,6 @@ final class StreamControls: UIView {
 
     @objc private func tappedDisconnect() {
         delegate?.controlsDidTapDisconnect(self)
-    }
-
-    @objc private func tappedEndSession() {
-        delegate?.controlsDidTapEndSession(self)
     }
 
     @objc private func tappedKeyboard() {

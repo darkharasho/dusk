@@ -41,9 +41,9 @@ export function App() {
   const [section, setSection] = useState<SettingsSection>("account");
   const [account, setAccount] = useState<AccountView | null>(null);
   const [prompted, setPrompted] = useState(true);
-  /// Something the native side has to say after a stream closed — a
-  /// session a machine may still be holding open. Shown here because by
-  /// then the stream screen is gone and this is where the person is.
+  // Something the native side has to say after a stream closed — a
+  // session a machine may still be holding open. Shown here because by
+  // then the stream screen is gone and this is where the person is.
   const [notice, setNotice] = useState<string | null>(null);
 
   const readAccount = useCallback(async () => {

@@ -401,12 +401,16 @@ pub async fn begin(req: &StreamRequest) -> Result<StreamSession, LaunchError> {
 
 /// Tell the host the session is over.
 ///
-/// Best effort, and deliberately so: the stream is already gone from this
-/// device's point of view, and a host that cannot be reached to be told is
-/// not a failure anyone can act on. What it buys is the host closing the
-/// session down instead of waiting for the stream to time out, which is the
-/// difference between a machine that can be streamed to again at once and
-/// one that says it is busy for the next thirty seconds.
+/// **Not best effort any more, and the reason is a measured failure.** A
+/// phone left a session on a Windows host and the host kept it open —
+/// `SERVER_BUSY` — so Sunshine never restored the displays it had changed,
+/// and the real monitor stayed off. A session a client started and did not
+/// close is not a tidiness problem; it is somebody's monitor.
+///
+/// So the answer is read rather than discarded. The host says both whether
+/// the request was allowed at all and, separately, whether it actually
+/// closed anything, and a caller that ignores the second cannot tell a
+/// cancel that worked from one that was refused.
 pub async fn cancel(req: &StreamRequest) -> Result<(), LaunchError> {
     let identity = ClientIdentity::from_parts(
         req.cert_pem.clone().into_bytes(),
@@ -422,13 +426,51 @@ pub async fn cancel(req: &StreamRequest) -> Result<(), LaunchError> {
 
     let authority = serverinfo::with_port(&req.address, req.https_port);
     let url = format!("https://{authority}{}", query::cancel(&req.unique_id));
-    client
+    let body = client
         .get(&url)
         .timeout(CANCEL_TIMEOUT)
         .send()
         .await
-        .map_err(|err| LaunchError::Unreachable(serverinfo::describe(&err)))?;
-    Ok(())
+        .map_err(|err| launch_failure(&err))?
+        .text()
+        .await
+        .map_err(|err| launch_failure(&err))?;
+    read_cancel(&body)
+}
+
+/// What a `/cancel` answer means.
+///
+/// Two separate questions and the status code only answers the first. A host
+/// that will not take the request at all says so in `status_code`; one that
+/// took it and closed nothing says `<cancel>0</cancel>` with a status of
+/// 200. Reading only the status is how a refusal reads as success.
+///
+/// A host that sends no `<cancel>` at all is taken at its word — that is
+/// what moonlight-qt does, and GFE-era hosts do not always send one. Only an
+/// explicit zero is a refusal.
+///
+/// Pure, so the shapes a host really produces can be tested without one.
+pub fn read_cancel(xml: &str) -> Result<(), LaunchError> {
+    let info = ServerInfo::from_xml(xml, true, 0)
+        .map_err(|err| LaunchError::Refused(format!("This machine answered oddly: {err}")))?;
+
+    if info.status_code == STATUS_UNAUTHORIZED {
+        return Err(LaunchError::NotPaired);
+    }
+    if info.status_code != STATUS_OK {
+        return Err(cancel_refusal(info.status_code, serverinfo::refusal_message(xml)));
+    }
+    match field(&info, "cancel").as_deref().map(str::trim) {
+        Some("0") => Err(cancel_refusal(info.status_code, serverinfo::refusal_message(xml))),
+        _ => Ok(()),
+    }
+}
+
+fn cancel_refusal(status: u16, why: Option<String>) -> LaunchError {
+    LaunchError::Refused(match why {
+        Some(why) => format!("This machine would not close the session: {why}"),
+        None => format!("This machine would not close the session: status {status}."),
+    })
 }
 
 // ------------------------------------------------------------ which app
@@ -757,6 +799,59 @@ mod tests {
     #[test]
     fn a_cancel_names_the_client_and_nothing_else() {
         assert_eq!(query::cancel("ABC"), "/cancel?uniqueid=ABC");
+    }
+
+    #[test]
+    fn a_cancel_that_closed_the_session_is_the_only_one_that_passes() {
+        let closed = r#"<root status_code="200"><cancel>1</cancel></root>"#;
+        assert!(read_cancel(closed).is_ok());
+    }
+
+    #[test]
+    fn a_cancel_the_host_refused_is_an_error_rather_than_a_shrug() {
+        // The shape that cost a monitor: HTTP 200, application status 200,
+        // and the session still open. Read only the status and this is a
+        // success.
+        let refused = r#"<root status_code="200"><cancel>0</cancel></root>"#;
+        let err = read_cancel(refused).expect_err("a refusal");
+        assert!(matches!(err, LaunchError::Refused(_)));
+        assert!(err.to_string().contains("close the session"));
+    }
+
+    #[test]
+    fn a_cancel_refused_with_a_reason_keeps_the_hosts_words() {
+        let xml = r#"<root status_code="503" status_message="Nothing is streaming"/>"#;
+        let err = read_cancel(xml).expect_err("a refusal");
+        assert!(err.to_string().contains("Nothing is streaming"));
+    }
+
+    #[test]
+    fn a_cancel_from_a_host_that_has_forgotten_this_device_needs_pairing() {
+        let xml = r#"<root status_code="401" status_message="not authorized"/>"#;
+        assert!(matches!(read_cancel(xml), Err(LaunchError::NotPaired)));
+    }
+
+    #[test]
+    fn a_host_that_sends_no_cancel_field_is_taken_at_its_word() {
+        // What moonlight-qt does, and what a GFE-era host needs: only an
+        // explicit zero is a refusal. A body with no fields at all is a
+        // different thing and is still an error — see below.
+        let xml = r#"<root status_code="200"><gamesession>0</gamesession></root>"#;
+        assert!(read_cancel(xml).is_ok());
+    }
+
+    #[test]
+    fn a_cancel_answered_with_an_empty_body_is_an_error() {
+        // `ServerInfo::from_xml` refuses a 200 with no fields in it, which
+        // is right: a host that answered nothing has told us nothing, and
+        // reading that as "the session is closed" is the mistake this whole
+        // function exists to stop.
+        assert!(read_cancel(r#"<root status_code="200"/>"#).is_err());
+    }
+
+    #[test]
+    fn a_cancel_answered_with_rubbish_is_an_error() {
+        assert!(read_cancel("not xml at all <<<").is_err());
     }
 
     /// A host that takes the connection and then says nothing at all.

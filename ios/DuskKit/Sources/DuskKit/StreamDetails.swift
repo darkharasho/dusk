@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a stream is actually doing, in six lines somebody can photograph.
+/// What a stream is actually doing, in seven lines somebody can photograph.
 ///
 /// # Why this exists
 ///
@@ -39,6 +39,21 @@ public struct StreamDetails: Sendable, Equatable {
     public var codec: Codec?
     /// Whether the streaming library reported the connection as started.
     public var connectionStarted = false
+    /// The last stage the streaming library said it had begun, in its own
+    /// words, and whether it then said it had finished.
+    ///
+    /// The line that separates the two readings of a session with a
+    /// picture, no sound and no pointer. The library starts its streams in
+    /// order — control, video, audio, input — and reports each one
+    /// starting and completing. A stage that started and never completed
+    /// names the thing that is stuck. "audio stream establishment" still
+    /// going after ten seconds is `ArInit` blocked; "input stream
+    /// establishment" is something else entirely.
+    public var stage: String?
+    public var stageFinished = false
+    /// How long ago that stage began. A number is what makes "still going"
+    /// mean something.
+    public var stageSeconds: Double = 0
     /// How many fingers have landed on the picture.
     ///
     /// Counted in the view, before anything decides what the touch meant.
@@ -92,7 +107,7 @@ public struct StreamDetails: Sendable, Equatable {
 
     /// The whole panel, one fact per line.
     ///
-    /// Six, and the last two say "no" rather than going quiet: a line that
+    /// Seven, and the last two say "no" rather than going quiet: a line that
     /// disappears when the answer is bad is a line that tells you nothing
     /// in exactly the case it exists for.
     public var text: String {
@@ -100,10 +115,18 @@ public struct StreamDetails: Sendable, Equatable {
             "Picture   \(pictureLine)",
             "Codec     \(codecLine)",
             "Stream    \(connectionStarted ? "started" : "not started")",
+            "Stage     \(stageLine)",
             "Touches   \(touchesSeen) seen",
             "Input     \(inputLine)",
             "Audio     \(audioStarted ? "started" : "not started")",
         ].joined(separator: "\n")
+    }
+
+    /// The last stage, and whether it is still going.
+    private var stageLine: String {
+        guard let stage else { return "none yet" }
+        if stageFinished { return "\(stage) · finished" }
+        return "\(stage) · \(Int(stageSeconds.rounded()))s, not finished"
     }
 
     private var pictureLine: String {

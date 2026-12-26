@@ -69,7 +69,36 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
         sOpenQueue = dispatch_queue_create("com.darkharasho.dusk.audio-open",
                                            DISPATCH_QUEUE_SERIAL);
         dispatch_queue_set_specific(sOpenQueue, kOpenQueueKey, (void *)kOpenQueueKey, NULL);
+
+        // A session that was interrupted — a call, a timer, Siri — comes
+        // back deactivated, and an AudioQueue attached to a dead session
+        // plays nothing for the rest of the stream. Nothing used to put it
+        // back except the backpressure loop in `ArDecodeAndPlaySample`,
+        // and that only fires after ten buffers have piled up, which never
+        // happens if the queue is not consuming them.
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(interrupted:)
+                                                     name:AVAudioSessionInterruptionNotification
+                                                   object:nil];
     }
+}
+
++ (void)interrupted:(NSNotification *)note
+{
+    NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+    if (type.unsignedIntegerValue != AVAudioSessionInterruptionTypeEnded) {
+        // Began. The queue is already stopped by the system; nothing to do
+        // but notice, so `started` stops claiming otherwise.
+        [sLock lock];
+        sStarted = NO;
+        [sLock unlock];
+        return;
+    }
+    // Ended. Put it back, off this thread — the notification arrives on
+    // the session's own and `setActive:` is a cross-process call.
+    dispatch_async(sOpenQueue, ^{
+        [self resume];
+    });
 }
 
 /// Whether the start this block belongs to has been called off.
@@ -111,13 +140,25 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
         }
         // Mixing rather than ducking: a stream should not silence somebody's
         // music by starting. Both of these cross to another process.
-        [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback
-                                         withOptions:AVAudioSessionCategoryOptionMixWithOthers
-                                               error:nil];
+        // Playback, which is also what makes a phone's silent switch not
+        // apply: a desktop's sound is the point of the session, not a
+        // notification noise. Mixing rather than ducking, so starting a
+        // stream does not silence somebody's music.
+        NSError *error = nil;
+        if (![[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback
+                                              withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                                                    error:&error]) {
+            Log(LOG_E, @"Could not set the audio category: %@", error.localizedDescription);
+        }
         if ([self stale:mine]) {
             return;
         }
-        [[AVAudioSession sharedInstance] setActive:YES error:nil];
+        if (![[AVAudioSession sharedInstance] setActive:YES error:&error]) {
+            // Worth saying out loud. An AudioQueue on a session that was
+            // never activated starts without complaining and plays
+            // nothing, which is a silence with no symptom.
+            Log(LOG_E, @"Could not activate the audio session: %@", error.localizedDescription);
+        }
         if ([self stale:mine]) {
             return;
         }
@@ -154,7 +195,7 @@ samplesPerFrame:(int)samplesPerFrame
     if (status != noErr) {
         sQueue = NULL;
         [sLock unlock];
-        Log(LOG_E, @"Failed to open the audio device; streaming without sound");
+        Log(LOG_E, @"Failed to open the audio device (%d); streaming without sound", (int)status);
         return;
     }
 
@@ -171,27 +212,42 @@ samplesPerFrame:(int)samplesPerFrame
     }
     sNextBuffer = 0;
 
+    // Started before a single buffer is enqueued, which is the order
+    // AudioQueue wants and the order that matters: a queue that is fed
+    // first and started later plays, but a queue that is never started
+    // swallows everything silently. `playSamples:count:` cannot race this
+    // — the lock is held across the whole of it.
     status = AudioQueueStart(sQueue, NULL);
     sStarted = (status == noErr);
     [sLock unlock];
     if (status != noErr) {
         [self stop];
-        Log(LOG_E, @"Failed to start the audio device; streaming without sound");
+        Log(LOG_E, @"Failed to start the audio device (%d); streaming without sound", (int)status);
     }
 }
 
 + (void)resume
 {
     // Fails while a call is still going on, and is asked again shortly.
-    if (![[AVAudioSession sharedInstance] setActive:YES error:nil]) {
+    NSError *error = nil;
+    if (![[AVAudioSession sharedInstance] setActive:YES error:&error]) {
+        Log(LOG_E, @"Could not take the audio session back: %@", error.localizedDescription);
         return;
     }
-    // Only ever called from the audio thread, which `stop` runs after.
     [sLock lock];
     AudioQueueRef queue = sQueue;
     [sLock unlock];
-    if (queue != NULL) {
-        AudioQueueStart(queue, NULL);
+    if (queue == NULL) {
+        return;
+    }
+    OSStatus status = AudioQueueStart(queue, NULL);
+    // Recorded, so the Details panel stops saying the sound is playing
+    // when it is not — and starts saying so again when it is.
+    [sLock lock];
+    sStarted = (status == noErr);
+    [sLock unlock];
+    if (status != noErr) {
+        Log(LOG_E, @"Could not restart the audio device: %d", (int)status);
     }
 }
 

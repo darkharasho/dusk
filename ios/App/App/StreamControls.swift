@@ -194,6 +194,11 @@ final class StreamControls: UIView {
         // one outcome this panel cannot have.
         detail.setContentCompressionResistancePriority(.required, for: .vertical)
         detail.setContentHuggingPriority(.required, for: .vertical)
+        // And bounded across, so a long stage name wraps rather than
+        // pushing the tray off a narrow phone held landscape. The longest
+        // line the library can produce fits inside this on every current
+        // handset; on an older, narrower one it folds instead of vanishing.
+        detail.widthAnchor.constraint(lessThanOrEqualToConstant: 330).isActive = true
 
         let stack = UIStackView(
             arrangedSubviews: [

@@ -223,8 +223,11 @@ Said plainly, because everything above reads as though it works:
   retrying and the background task do not — nothing here has watched a
   Windows host go back to `SERVER_FREE`, and nothing has watched the
   20-second rule fire on a real device.
-- **Whether the audio start was ever the cause is unknown, and the
-  measurements lean against it.** On a simulator the calls that used to be
+- **Nothing has heard a sound from this code.** The interruption handling
+  and the logging are reasoned fixes to paths a simulator will not take.
+- **Whether the audio start was ever the cause is unknown; no sound as
+  well as no pointer makes it the leading reading, and the simulator
+  measurements still lean against it.** On a simulator the calls that used to be
   in front of the input stream cost 0.2 ms. It could block in principle, it
   no longer can, and that is the whole of the claim. The Details panel is
   there so the next session answers the question rather than another
@@ -384,6 +387,18 @@ Then it happened again with a **finger**, on a real device: neither
 tapping nor dragging did anything. That rules the pointer work out as the
 cause, and leaves the stretch from `PointerInput` to the wire.
 
+And then one more fact that changes the odds: **there was no sound
+either**, and both hosts' logs show the host *did* start its audio
+encoder. A picture with no sound and no pointer is the exact shape of
+`ArInit` never returning — the library starts control, video, audio, then
+input, so a stuck audio start leaves the picture running, the sound
+missing, and every `LiSend…` answering -2.
+
+It is still a hypothesis. The other reading is that `LiStartConnection`
+stalls somewhere else after video, which would look identical from the
+device. So the point of the work below is to make one screenshot separate
+them.
+
 #### What is measured
 
 `ios/App/AppTests` is a unit-test bundle loaded *into* the app, so it can
@@ -449,18 +464,63 @@ flurry of taps asked the system for a flurry of threads. Clicks now run on
 one serial queue of their own, which also keeps two taps in the order they
 were made.
 
+#### Every stage, and whether it finished
+
+The one line that tells the two readings apart. The library reports each
+stage starting *and* completing; `stageComplete` was ignored, which left
+the panel able to say only which stage began. Both are recorded now, with
+how long ago:
+
+```
+Stage     audio stream establishment · 12s, not finished   ← ArInit is stuck
+Stage     input stream establishment · 9s, not finished    ← something else is
+Stage     input stream establishment · finished            ← input is up
+```
+
+The words are the library's own, so they match what a host's log calls
+the same moment.
+
+#### Does the sound then actually play
+
+Reviewed, because fixing a block that leaves a silence is no fix. What
+was already right: the category is `playback`, which is what makes a
+phone's silent switch *not* apply, with `mixWithOthers` so a stream does
+not silence somebody's music; `AudioQueueStart` runs before any buffer is
+enqueued, and `playSamples:count:` cannot race it because the open holds
+the lock throughout; the format is interleaved signed 16-bit at the
+host's rate with `mBytesPerFrame = channels × 2`, which is exactly what
+`opus_multistream_decode` writes and what the buffer size assumes.
+
+Two things were not right:
+
+- **An interrupted session was never taken back.** A call, a timer or
+  Siri deactivates the session, and an `AudioQueue` on a dead session
+  plays nothing for the rest of the stream. The only thing that used to
+  put it back was the backpressure loop in `ArDecodeAndPlaySample`, which
+  fires after ten buffers pile up — and nothing piles up when the queue
+  is not consuming. There is an `AVAudioSessionInterruptionNotification`
+  observer now, and `resume` runs off the notification's thread because
+  `setActive:` is a cross-process call.
+- **Every failure was swallowed.** `setCategory:`, `setActive:` and
+  `AudioQueueStart` were all called with `error:nil` or an ignored
+  `OSStatus`. An `AudioQueue` on a session that was never activated
+  starts without complaining and plays nothing, which is a silence with
+  no symptom. All four now log what went wrong, and `resume` records
+  whether it worked so the panel stops claiming sound that is not there.
+
 #### And the tray says all of it
 
 ```
 Picture   2240 x 1200
 Codec     HEVC
 Stream    started
+Stage     input stream establishment · finished
 Touches   58 seen
 Input     up · 134 sent
 Audio     started
 ```
 
-Six facts now, and the last two say "no" rather than going quiet — a line
+Seven facts, and the last two say "no" rather than going quiet — a line
 that disappears when the answer is bad tells you nothing in exactly the
 case it exists for. **Touches** is counted at the top of `touchesBegan`,
 before anything decides what the touch meant; **Input** counts what

@@ -3,7 +3,7 @@ import Testing
 
 @testable import DuskKit
 
-/// The six lines that have to tell a working stream from a broken one.
+/// The seven lines that have to tell a working stream from a broken one.
 ///
 /// Worth tests rather than a glance because of what they are for: a
 /// photograph of this panel is meant to be the whole of a bug report, which
@@ -18,6 +18,8 @@ struct StreamDetailsTests {
         details.height = 1200
         details.codec = .hevc
         details.connectionStarted = true
+        details.stage = "input stream establishment"
+        details.stageFinished = true
         details.touchesSeen = 58
         details.inputOffered = 134
         details.inputAccepted = 134
@@ -25,7 +27,7 @@ struct StreamDetailsTests {
         return details
     }
 
-    @Test("A working stream says so in six lines")
+    @Test("A working stream says so in seven lines")
     func aWorkingStream() {
         let text = working().text
         #expect(text.contains("2240 x 1200"))
@@ -35,7 +37,31 @@ struct StreamDetailsTests {
         #expect(text.contains("58 seen"))
         #expect(text.contains("up · 134 sent"))
         #expect(text.contains("Audio     started"))
-        #expect(text.split(separator: "\n").count == 6)
+        #expect(text.contains("input stream establishment · finished"))
+        #expect(text.split(separator: "\n").count == 7)
+    }
+
+    @Test("A stage that started and never finished names what is stuck")
+    func aStuckStage() {
+        // The line that separates the two readings of a session with a
+        // picture, no sound and no pointer. The library starts control,
+        // video, audio, then input, and reports each one both ways.
+        var details = StreamDetails()
+        details.stage = "audio stream establishment"
+        details.stageFinished = false
+        details.stageSeconds = 12.4
+        #expect(details.text.contains("audio stream establishment · 12s, not finished"))
+
+        // Which is a different machine's fault from this one.
+        details.stage = "input stream establishment"
+        details.stageSeconds = 9
+        #expect(details.text.contains("input stream establishment · 9s, not finished"))
+
+        // And one that finished says so without a clock, because the
+        // number only means something while it is still running.
+        details.stageFinished = true
+        #expect(details.text.contains("input stream establishment · finished"))
+        #expect(!details.text.contains("9s"))
     }
 
     @Test("The session that produced this bug reads as broken")
@@ -48,6 +74,10 @@ struct StreamDetailsTests {
         details.height = 600
         details.codec = .h264
         details.connectionStarted = true
+        // Twelve seconds into an audio stage that never completed, which
+        // is what a blocked ArInit looks like from the outside.
+        details.stage = "audio stream establishment"
+        details.stageSeconds = 12
         details.touchesSeen = 40
         details.inputOffered = 40
         details.inputRefused = 40
@@ -65,6 +95,8 @@ struct StreamDetailsTests {
         // And the other half of the same session: a host that never resized
         // its display, which the size line shows at a glance.
         #expect(text.contains("800 x 600"))
+        // And the stage line says which half of the connection is stuck.
+        #expect(text.contains("audio stream establishment · 12s, not finished"))
     }
 
     @Test("Nothing yet reads as nothing yet, not as a failure")
@@ -73,6 +105,7 @@ struct StreamDetailsTests {
         #expect(text.contains("not agreed yet"))
         #expect(text.contains("not chosen yet"))
         #expect(text.contains("Stream    not started"))
+        #expect(text.contains("Stage     none yet"))
         #expect(text.contains("0 seen"))
         #expect(text.contains("not up · 0 sent"))
         #expect(text.contains("Audio     not started"))
@@ -131,10 +164,10 @@ struct StreamDetailsTests {
         // No long run of hex, which is what a key or a certificate looks
         // like.
         #expect(text.range(of: #"[0-9a-fA-F]{12,}"#, options: .regularExpression) == nil)
-        // And every line is one of the six it is allowed to be.
+        // And every line is one of the seven it is allowed to be.
         for line in text.split(separator: "\n") {
             #expect(
-                ["Picture", "Codec", "Stream", "Touches", "Input", "Audio"].contains {
+                ["Picture", "Codec", "Stream", "Stage", "Touches", "Input", "Audio"].contains {
                     line.hasPrefix($0)
                 },
                 "unexpected line: \(line)")

@@ -127,5 +127,6 @@ final class InputGateTests: XCTestCase {
         XCTAssertTrue(text.contains("not up"), text)
         XCTAssertTrue(text.contains("Audio"), text)
         XCTAssertTrue(text.contains("not started"), text)
+        XCTAssertTrue(text.contains("Stage     none yet"), text)
     }
 }

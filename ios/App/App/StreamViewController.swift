@@ -116,6 +116,12 @@ final class StreamViewController: UIViewController {
     /// nothing on screen to tell the two halves apart — see
     /// ``StreamDetails``.
     private var connectionStarted = false
+    /// The last stage the streaming library began, whether it finished, and
+    /// when it began — the three facts that separate "the audio start is
+    /// stuck" from "something after it is". See ``StreamDetails``.
+    private var lastStage: String?
+    private var lastStageFinished = false
+    private var lastStageAt: TimeInterval = 0
 
     #if DEBUG
         /// Which of the stream's screens to show without a host. See
@@ -387,6 +393,10 @@ final class StreamViewController: UIViewController {
         details.offered = settings?.videoFormats ?? []
         details.codec = renderer.flatMap { StreamDetails.Codec(mask: $0.duskVideoFormat()) }
         details.connectionStarted = connectionStarted
+        details.stage = lastStage
+        details.stageFinished = lastStageFinished
+        details.stageSeconds =
+            lastStage == nil ? 0 : ProcessInfo.processInfo.systemUptime - lastStageAt
         details.touchesSeen = video.touchesSeen
         let tally = input.tallySoFar
         details.inputOffered = tally.offered
@@ -504,7 +514,21 @@ final class StreamViewController: UIViewController {
         callbacks.onStarted = { [weak self] in
             DispatchQueue.main.async { self?.connectionStarted = true }
         }
-        callbacks.onStage = { stage in update { $0.stage(stage) } }
+        callbacks.onStage = { [weak self] stage in
+            update { $0.stage(stage) }
+            DispatchQueue.main.async {
+                guard let self, mine == self.attempt else { return }
+                self.lastStage = stage
+                self.lastStageFinished = false
+                self.lastStageAt = ProcessInfo.processInfo.systemUptime
+            }
+        }
+        callbacks.onStageDone = { [weak self] stage in
+            DispatchQueue.main.async {
+                guard let self, mine == self.attempt, self.lastStage == stage else { return }
+                self.lastStageFinished = true
+            }
+        }
         callbacks.onVideo = { [weak self] in
             // Remembered beyond `progress`, which a retry resets: whether
             // this screen ever showed a picture is what decides whether
@@ -644,6 +668,8 @@ final class StreamViewController: UIViewController {
         // Cancelled as well as terminated: one still waiting its turn has
         // nothing to terminate yet, and would start after this.
         connection?.cancel()
+        lastStage = nil
+        lastStageFinished = false
         if let connection {
             // `LiStopConnection` runs on a queue of its own, so this
             // returns long before the client has actually let go. Anything
@@ -963,6 +989,8 @@ final class StreamViewController: UIViewController {
                 details.height = video.hostSize.height
                 details.codec = .hevc
                 details.connectionStarted = true
+                details.stage = "input stream establishment"
+                details.stageFinished = true
                 details.touchesSeen = video.touchesSeen
                 details.inputOffered = previewInputCount
                 details.inputAccepted = previewInputCount
@@ -992,6 +1020,7 @@ final class StreamViewController: UIViewController {
 /// assuming.
 final class StreamCallbacks: NSObject, ConnectionCallbacks {
     var onStage: ((String) -> Void)?
+    var onStageDone: ((String) -> Void)?
     var onStageFailed: ((String, Int32) -> Void)?
     var onTerminated: ((Int32) -> Void)?
     var onLaunchFailed: ((String) -> Void)?
@@ -1012,7 +1041,13 @@ final class StreamCallbacks: NSObject, ConnectionCallbacks {
         onStage?(String(cString: stageName))
     }
 
-    func stageComplete(_ stageName: UnsafePointer<CChar>?) {}
+    func stageComplete(_ stageName: UnsafePointer<CChar>?) {
+        // Was ignored. It is half the evidence: a stage that started and
+        // never completed is the one that is stuck, and without this the
+        // panel can only say which one began.
+        guard let stageName else { return }
+        onStageDone?(String(cString: stageName))
+    }
 
     func stageFailed(_ stageName: UnsafePointer<CChar>?, withError errorCode: Int32, portTestFlags: Int32) {
         onStageFailed?(stageName.map { String(cString: $0) } ?? "", errorCode)

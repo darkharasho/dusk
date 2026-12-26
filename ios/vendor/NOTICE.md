@@ -102,7 +102,10 @@ header now imports what it uses. `Connection.m` and
    to another process and the first activation after launch is the slow
    one. Upstream also failed the whole session when the device would not
    open; a desktop with no sound is still a desktop, and a phone call is an
-   ordinary reason for it.
+   ordinary reason for it. `stageComplete` is no longer a no-op either —
+   it reports through to `ConnectionCallbacks`, because a stage that
+   started and never completed is the only thing that names what is
+   stuck.
 2. **`Utils.h` is gone**, which was two functions deep.
    `isActiveNetworkVPN` is copied verbatim into this file as
    `DuskActiveNetworkIsVPN` — Dusk's remote story is "LAN or your own VPN",

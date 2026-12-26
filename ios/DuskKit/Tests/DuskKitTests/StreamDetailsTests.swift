@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+
+@testable import DuskKit
+
+/// The four lines that have to tell a working stream from a broken one.
+///
+/// Worth tests rather than a glance because of what they are for: a
+/// photograph of this panel is meant to be the whole of a bug report, which
+/// means it has to be readable by somebody who has never seen the code and
+/// safe to send to somebody who should not see the network.
+@Suite("What a stream is doing")
+struct StreamDetailsTests {
+
+    private func working() -> StreamDetails {
+        var details = StreamDetails()
+        details.width = 2240
+        details.height = 1200
+        details.codec = .hevc
+        details.connectionStarted = true
+        details.inputAccepted = 134
+        return details
+    }
+
+    @Test("A working stream says so in four lines")
+    func aWorkingStream() {
+        let text = working().text
+        #expect(text.contains("2240 x 1200"))
+        #expect(text.contains("HEVC"))
+        #expect(text.contains("started"))
+        #expect(text.contains("134 sent"))
+        #expect(text.contains("working"))
+        #expect(text.split(separator: "\n").count == 4)
+    }
+
+    @Test("The session that produced this bug reads as broken")
+    func theWindowsSession() {
+        // What the Windows host produced: twelve seconds of video and not
+        // one input event. The picture was there, so every other signal
+        // said it was working.
+        var details = StreamDetails()
+        details.width = 800
+        details.height = 600
+        details.codec = .h264
+        details.connectionStarted = true
+        details.inputRefused = 40
+        // -2 from the streaming library is "the input stream is not up",
+        // which is what a blocked audio start would give.
+        details.lastRefusal = -2
+
+        let text = details.text
+        #expect(text.contains("not getting through"))
+        #expect(text.contains("40 refused"))
+        #expect(text.contains("last answer -2"))
+        // And the other half of the same session: a host that never resized
+        // its display, which the size line shows at a glance.
+        #expect(text.contains("800 x 600"))
+    }
+
+    @Test("Nothing yet reads as nothing yet, not as a failure")
+    func beforeAnythingHappens() {
+        let text = StreamDetails().text
+        #expect(text.contains("not agreed yet"))
+        #expect(text.contains("not chosen yet"))
+        #expect(text.contains("not started"))
+        #expect(text.contains("nothing sent yet"))
+        #expect(!text.contains("working"))
+    }
+
+    @Test("Before the host chooses, the offer is shown")
+    func whatWasOffered() {
+        var details = StreamDetails()
+        details.offered = .duskDefault
+        #expect(details.text.contains("offered HEVC or H.264"))
+        details.offered = [.h264]
+        #expect(details.text.contains("offered H.264"))
+        #expect(!details.text.contains("HEVC"))
+        // And the host's answer wins once there is one.
+        details.codec = .hevc
+        #expect(details.text.contains("HEVC"))
+        #expect(!details.text.contains("offered"))
+    }
+
+    @Test("A codec comes from the mask the stream uses")
+    func codecsFromTheMask() {
+        #expect(StreamDetails.Codec(mask: 0) == nil)
+        #expect(StreamDetails.Codec(mask: 0x0000_0001) == .h264)
+        #expect(StreamDetails.Codec(mask: 0x0000_0100) == .hevc)
+        // 10-bit HEVC, which Dusk never offers but a host could answer with.
+        #expect(StreamDetails.Codec(mask: 0x0000_0200) == .hevc)
+        #expect(StreamDetails.Codec(mask: 0x0100_0000) == .other)
+    }
+
+    @Test("Input that mostly works but refused some says both")
+    func partialInput() {
+        var details = working()
+        details.inputRefused = 3
+        details.lastRefusal = -1
+        let text = details.text
+        #expect(text.contains("134 sent"))
+        #expect(text.contains("3 refused"))
+        #expect(text.contains("last answer -1"))
+    }
+
+    // --------------------------------------------------- what must not be
+
+    @Test("Nothing in it is a network, a machine or a secret")
+    func nothingPrivate() {
+        // A screenshot of this is meant to be something anyone can send to
+        // anyone. Everything in it is a number, a codec name or a word.
+        var details = working()
+        details.lastRefusal = -2
+        details.inputRefused = 1
+        let text = details.text
+
+        // No address shape, in either family.
+        #expect(text.range(of: #"\d+\.\d+\.\d+\.\d+"#, options: .regularExpression) == nil)
+        #expect(!text.contains("::"))
+        // No long run of hex, which is what a key or a certificate looks
+        // like.
+        #expect(text.range(of: #"[0-9a-fA-F]{12,}"#, options: .regularExpression) == nil)
+        // And every line is one of the four it is allowed to be.
+        for line in text.split(separator: "\n") {
+            #expect(
+                ["Picture", "Codec", "Stream", "Input"].contains { line.hasPrefix($0) },
+                "unexpected line: \(line)")
+        }
+    }
+}

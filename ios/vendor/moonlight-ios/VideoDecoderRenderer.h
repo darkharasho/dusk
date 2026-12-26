@@ -27,4 +27,9 @@
 
 - (int)submitDecodeBuffer:(unsigned char *)data length:(int)length bufferType:(int)bufferType decodeUnit:(PDECODE_UNIT)du;
 
+// DUSK: which codec the host actually chose, as a VIDEO_FORMAT_* value, or
+// 0 before it has said. Dusk offers two and shows the answer in its own
+// Details panel; upstream never had to report it.
+- (int)duskVideoFormat;
+
 @end

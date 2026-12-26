@@ -42,6 +42,15 @@ final class StreamControls: UIView {
     private var trayVisible = false
     private var metaButton: DuskButton?
     private var fillButton: DuskButton?
+    private let scroll = UIScrollView()
+    private let detail = UILabel()
+    /// Holds the keys and the Details panel, one way up or the other. See
+    /// ``arrangeTray()``.
+    private let layout = UIStackView()
+    /// Asked for a fresh ``StreamDetails`` while the tray is open. Set by
+    /// the view controller, which is where the connection is.
+    var details: (() -> String)?
+    private var detailsTimer: Timer?
     /// Which modifiers are held. Sticky: there is one hand free, so Ctrl is
     /// tapped and stays down until the next key goes with it.
     private var held: StreamInput.Modifiers = []
@@ -55,6 +64,10 @@ final class StreamControls: UIView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        detailsTimer?.invalidate()
+    }
 
     /// Only the controls themselves take touches; everything else falls
     /// through to the picture. Without this the whole overlay would swallow
@@ -70,6 +83,10 @@ final class StreamControls: UIView {
 
     private func buildHandle() {
         handle.accessibilityLabel = "Stream controls"
+        // Never squeezed by a tray that wants more room than there is: the
+        // handle is how the tray is put away again, and the thing that is
+        // allowed to give is the scrolling list of keys below it.
+        handle.setContentCompressionResistancePriority(.required, for: .vertical)
         handle.addTarget(self, action: #selector(toggleTray), for: .touchUpInside)
         handle.translatesAutoresizingMaskIntoConstraints = false
         addSubview(handle)
@@ -98,6 +115,27 @@ final class StreamControls: UIView {
         } else {
             change()
         }
+        watchDetails(visible)
+    }
+
+    /// Keep the Details lines current, and only while anyone is looking.
+    ///
+    /// Every second: the counts move with every finger, and a panel that
+    /// was right when the tray opened is the panel that would have made the
+    /// Windows session look fine.
+    private func watchDetails(_ visible: Bool) {
+        detailsTimer?.invalidate()
+        detailsTimer = nil
+        guard visible else { return }
+        refreshDetails()
+        detailsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) {
+            [weak self] _ in self?.refreshDetails()
+        }
+    }
+
+    private func refreshDetails() {
+        guard let details else { return }
+        showDetails(details())
     }
 
     /// Put the tray away — after a key, or when the picture is tapped.
@@ -151,6 +189,19 @@ final class StreamControls: UIView {
         fillButton = fill
         paintFill()
 
+        // What the stream is actually doing, so a photograph of this panel
+        // says which stage failed. See ``StreamDetails``; the text it
+        // produces carries no address, no machine name and no key.
+        detail.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        detail.textColor = DuskInk.textDim
+        detail.numberOfLines = 0
+        detail.accessibilityIdentifier = "stream-details"
+        // Never squeezed: when the tray runs out of room it is the keys
+        // that scroll, and four lines shown as one truncated line is the
+        // one outcome this panel cannot have.
+        detail.setContentCompressionResistancePriority(.required, for: .vertical)
+        detail.setContentHuggingPriority(.required, for: .vertical)
+
         let stack = UIStackView(
             arrangedSubviews: [
                 modifiers, keys, row([fill, typing]), row([disconnect, endSession]),
@@ -158,16 +209,71 @@ final class StreamControls: UIView {
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        tray.addSubview(stack)
+
+        // The keys scroll; Details does not. Four rows of keys and four
+        // lines of Details do not fit beside an on-screen keyboard on a
+        // phone held landscape, and of the two it is the keys that can be
+        // reached by scrolling — Details is the thing somebody is asked to
+        // photograph, so it is the thing that must always be whole.
+        scroll.showsVerticalScrollIndicator = false
+        scroll.addSubview(stack)
+
+        // Beside the keys on a phone held landscape, under them everywhere
+        // else. Four rows of keys and four lines of Details stacked come to
+        // more than a landscape phone is tall, and the tray would then
+        // either run under the on-screen keyboard or lose a row; side by
+        // side it fits with room, and the tray is only half the width.
+        layout.addArrangedSubview(scroll)
+        layout.addArrangedSubview(detail)
+        layout.alignment = .top
+        layout.spacing = 12
+        layout.translatesAutoresizingMaskIntoConstraints = false
+        tray.addSubview(layout)
+        arrangeTray()
 
         NSLayoutConstraint.activate([
             tray.leadingAnchor.constraint(equalTo: handle.leadingAnchor),
             tray.topAnchor.constraint(equalTo: handle.bottomAnchor, constant: 12),
-            stack.leadingAnchor.constraint(equalTo: tray.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: tray.trailingAnchor, constant: -14),
-            stack.topAnchor.constraint(equalTo: tray.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: tray.bottomAnchor, constant: -14),
+
+            layout.leadingAnchor.constraint(equalTo: tray.leadingAnchor, constant: 14),
+            layout.trailingAnchor.constraint(equalTo: tray.trailingAnchor, constant: -14),
+            layout.topAnchor.constraint(equalTo: tray.topAnchor, constant: 14),
+            layout.bottomAnchor.constraint(equalTo: tray.bottomAnchor, constant: -14),
+
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            // The width is the keys'; only their height is ever cut short.
+            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
+
+        // As tall as it wants to be, and never past the keyboard or the
+        // bottom of the screen.
+        let wanted = scroll.heightAnchor.constraint(equalTo: stack.heightAnchor)
+        wanted.priority = .defaultHigh
+        wanted.isActive = true
+        NSLayoutConstraint.activate([
+            tray.bottomAnchor.constraint(
+                lessThanOrEqualTo: keyboardLayoutGuide.topAnchor, constant: -12),
+            tray.bottomAnchor.constraint(
+                lessThanOrEqualTo: safeAreaLayoutGuide.bottomAnchor, constant: -12),
+        ])
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        arrangeTray()
+    }
+
+    /// Details beside the keys where there is no room under them.
+    private func arrangeTray() {
+        layout.axis = traitCollection.verticalSizeClass == .compact ? .horizontal : .vertical
+    }
+
+    /// Show what the stream is doing. Called while the tray is open.
+    func showDetails(_ text: String) {
+        detail.text = text
     }
 
     private func row(_ views: [UIView]) -> UIStackView {

@@ -8,6 +8,8 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 
+#import "Logger.h"
+
 /// How many buffers to cycle.
 ///
 /// Each holds one Opus frame — 5 ms or 10 ms of sound, depending on what the
@@ -26,6 +28,9 @@ static AudioQueueBufferRef sBuffers[kBufferCount];
 static BOOL sFree[kBufferCount];
 static int sNextBuffer;
 static int sBufferBytes;
+/// Which start this is, so one that was asked for and then stopped while it
+/// was still opening does not open a device nobody wants. Bumped by `stop`.
+static int sGeneration;
 /// Guards everything above: `playSamples:` runs on moonlight-common-c's
 /// audio thread and the completion callback on AudioQueue's own.
 static NSLock *sLock;
@@ -51,12 +56,38 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     }
 }
 
-+ (BOOL)startWithSampleRate:(int)sampleRate
++ (void)startWithSampleRate:(int)sampleRate
                    channels:(int)channels
             samplesPerFrame:(int)samplesPerFrame
 {
     [self stop];
 
+    [sLock lock];
+    int mine = sGeneration;
+    [sLock unlock];
+
+    // Off the connection's thread, for the reason in the header: the input
+    // stream is started after this one, and anything slow here is a session
+    // with a picture and no input.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // Mixing rather than ducking: a stream should not silence somebody's
+        // music by starting. Both of these cross to another process.
+        [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback
+                                         withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                                               error:nil];
+        [[AVAudioSession sharedInstance] setActive:YES error:nil];
+        [self open:mine
+            sampleRate:sampleRate
+              channels:channels
+       samplesPerFrame:samplesPerFrame];
+    });
+}
+
++ (void)open:(int)generation
+    sampleRate:(int)sampleRate
+      channels:(int)channels
+samplesPerFrame:(int)samplesPerFrame
+{
     AudioStreamBasicDescription format = {0};
     format.mSampleRate = sampleRate;
     format.mFormatID = kAudioFormatLinearPCM;
@@ -68,11 +99,18 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     format.mBytesPerPacket = format.mBytesPerFrame;
 
     [sLock lock];
+    // Stopped while this was still opening — the session ended, or another
+    // one started. Opening now would leave a device nobody closes.
+    if (generation != sGeneration) {
+        [sLock unlock];
+        return;
+    }
     OSStatus status = AudioQueueNewOutput(&format, DuskAudioBufferDone, NULL, NULL, NULL, 0, &sQueue);
     if (status != noErr) {
         sQueue = NULL;
         [sLock unlock];
-        return NO;
+        Log(LOG_E, @"Failed to open the audio device; streaming without sound");
+        return;
     }
 
     sBufferBytes = samplesPerFrame * channels * (int)sizeof(short);
@@ -81,7 +119,8 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
         if (status != noErr) {
             [sLock unlock];
             [self stop];
-            return NO;
+            Log(LOG_E, @"Failed to allocate audio buffers; streaming without sound");
+            return;
         }
         sFree[i] = YES;
     }
@@ -91,9 +130,8 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     [sLock unlock];
     if (status != noErr) {
         [self stop];
-        return NO;
+        Log(LOG_E, @"Failed to start the audio device; streaming without sound");
     }
-    return YES;
 }
 
 + (void)resume
@@ -114,6 +152,8 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
 + (void)stop
 {
     [sLock lock];
+    // Any open still in flight belongs to a session that is over.
+    sGeneration++;
     AudioQueueRef queue = sQueue;
     sQueue = NULL;
     for (int i = 0; i < kBufferCount; i++) {

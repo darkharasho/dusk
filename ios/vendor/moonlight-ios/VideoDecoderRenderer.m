@@ -94,6 +94,14 @@
     self->frameRate = frameRate;
 }
 
+// DUSK: see the header. Read from the main thread while this is set on the
+// decoder's; an int written once at setup is the one case where that is
+// safe, and the alternative is a lock around a diagnostic.
+- (int)duskVideoFormat
+{
+    return self->videoFormat;
+}
+
 - (CADisplayLink*)createDisplayLink
 {
     if (@available(iOS 27.0, tvOS 27.0, *)) {

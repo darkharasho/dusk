@@ -95,6 +95,11 @@ final class StreamViewController: UIViewController {
     /// whether leaving has to close a session nobody is using — see
     /// ``isAnAbandonedLaunch``.
     private var sawPicture = false
+    /// Whether the streaming library said the connection started. Recorded
+    /// because a session that produced a picture and no input at all left
+    /// nothing on screen to tell the two halves apart — see
+    /// ``StreamDetails``.
+    private var connectionStarted = false
 
     #if DEBUG
         /// Which of the stream's screens to show without a host. See
@@ -102,6 +107,9 @@ final class StreamViewController: UIViewController {
         /// looking at a layout, and the whole thing is compiled out of a
         /// release.
         private var previewScreen: StreamPreview.Screen?
+        /// How many pointer events the preview's recorder has seen, so the
+        /// Details panel has a real number in it.
+        fileprivate var previewInputCount = 0
 
         convenience init(
             machine: StreamMachine, dusk: Dusk, identity: Identity,
@@ -169,6 +177,7 @@ final class StreamViewController: UIViewController {
         video.input = input
         controls.delegate = self
         controls.fillsScreen = video.fillsScreen
+        controls.details = { [weak self] in self?.details.text ?? "" }
         controls.onKeyboard = { [weak self] in self?.toggleKeyboard() }
         keyboardField.onText = { [weak self] character in
             guard let self else { return }
@@ -348,6 +357,25 @@ final class StreamViewController: UIViewController {
         }
     }
 
+    /// What the stream is doing, for the tray's Details panel.
+    ///
+    /// Built fresh each time rather than kept, so nothing here can go stale
+    /// — a panel that was right when the tray opened is exactly the panel
+    /// that would have made the Windows session look fine.
+    private var details: StreamDetails {
+        var details = StreamDetails()
+        details.width = session?.width ?? settings?.width ?? 0
+        details.height = session?.height ?? settings?.height ?? 0
+        details.offered = settings?.videoFormats ?? []
+        details.codec = renderer.flatMap { StreamDetails.Codec(mask: $0.duskVideoFormat()) }
+        details.connectionStarted = connectionStarted
+        let tally = input.tallySoFar
+        details.inputAccepted = tally.accepted
+        details.inputRefused = tally.refused
+        details.lastRefusal = tally.lastRefusal
+        return details
+    }
+
     /// Whether to wait this failure out, keeping one decision per attempt.
     ///
     /// The budget runs from when the attempt started, not from this
@@ -452,6 +480,9 @@ final class StreamViewController: UIViewController {
             }
         }
         let callbacks = StreamCallbacks()
+        callbacks.onStarted = { [weak self] in
+            DispatchQueue.main.async { self?.connectionStarted = true }
+        }
         callbacks.onStage = { stage in update { $0.stage(stage) } }
         callbacks.onVideo = { [weak self] in
             // Remembered beyond `progress`, which a retry resets: whether
@@ -593,6 +624,7 @@ final class StreamViewController: UIViewController {
         // nothing to terminate yet, and would start after this.
         connection?.cancel()
         connection?.terminate()
+        connectionStarted = false
         connection = nil
         connectionQueue = nil
         renderer = nil
@@ -790,12 +822,31 @@ final class StreamViewController: UIViewController {
             ])
 
             var seen: [String] = []
-            video.recorder = { event in
+            video.recorder = { [weak self] event in
                 seen.append(StreamPreview.describe(event))
                 // The last few, newest last, so a screenshot reads in the
                 // order the finger did them.
                 seen = Array(seen.suffix(8))
-                DispatchQueue.main.async { label.text = seen.joined(separator: "\n") }
+                DispatchQueue.main.async {
+                    label.text = seen.joined(separator: "\n")
+                    self?.previewInputCount += 1
+                }
+            }
+
+            // The tray's Details panel, with the pretend host's numbers in
+            // it. The count is real — those events really were produced —
+            // and the rest is what a working session would show, which is
+            // the thing a screenshot of the tray has to be able to look
+            // like.
+            controls.details = { [weak self] in
+                guard let self else { return "" }
+                var details = StreamDetails()
+                details.width = video.hostSize.width
+                details.height = video.hostSize.height
+                details.codec = .hevc
+                details.connectionStarted = true
+                details.inputAccepted = previewInputCount
+                return details.text
             }
         }
 
@@ -825,7 +876,11 @@ final class StreamCallbacks: NSObject, ConnectionCallbacks {
     var onLaunchFailed: ((String) -> Void)?
     var onVideo: (() -> Void)?
 
-    func connectionStarted() {}
+    var onStarted: (() -> Void)?
+
+    func connectionStarted() {
+        onStarted?()
+    }
 
     func connectionTerminated(_ errorCode: Int32) {
         onTerminated?(errorCode)

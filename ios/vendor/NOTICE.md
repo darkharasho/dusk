@@ -91,6 +91,17 @@ header now imports what it uses. `Connection.m` and
    decoding either side of it is untouched, as is the 30 ms backpressure
    rule, which matters: without it the sound runs seconds ahead of the
    picture.
+
+   **`ArInit` cannot block.** The audio device and the `AVAudioSession`
+   calls in front of it now open on a thread of their own and `ArInit`
+   returns at once. moonlight-common-c starts video, then audio, then
+   input, and `ArInit` is on that path: anything slow in it is a session
+   with a picture and no input at all, because until the input stream is up
+   every `LiSend…` answers -2. `setCategory:` and `setActive:` both cross
+   to another process and the first activation after launch is the slow
+   one. Upstream also failed the whole session when the device would not
+   open; a desktop with no sound is still a desktop, and a phone call is an
+   ordinary reason for it.
 2. **`Utils.h` is gone**, which was two functions deep.
    `isActiveNetworkVPN` is copied verbatim into this file as
    `DuskActiveNetworkIsVPN` — Dusk's remote story is "LAN or your own VPN",
@@ -123,7 +134,12 @@ header now imports what it uses. `Connection.m` and
    renderer ever reads from it is `getVideoAreaSize`, so that one method is
    a protocol (`ios/Stream/DuskVideoSurface.h`) and Dusk's view is ordinary
    Swift. The call is renamed `duskVideoAreaSize`.
-3. **The layer is centred on the picture, not on the view.**
+3. **`duskVideoFormat` was added**, a one-line accessor for the
+   `VIDEO_FORMAT_*` the host chose. Dusk offers two codecs and shows the
+   answer in its own Details panel, where it is the difference between a
+   host that resized its display and one that padded 800x600 into the
+   stream; upstream never had to report it.
+4. **The layer is centred on the picture, not on the view.**
    `reinitializeDisplayLayer` set `displayLayer.position` from the view's
    own midpoint, which upstream could because its video area was always the
    whole view. Dusk aspect-fits the picture into the part of the view that

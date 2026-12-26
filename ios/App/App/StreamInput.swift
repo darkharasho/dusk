@@ -31,10 +31,49 @@ final class StreamInput {
     /// again and coming back to the app both reuse this object.
     func start() {
         isLive = true
+        tally.lock()
+        accepted = 0
+        refused = 0
+        lastRefusal = nil
+        tally.unlock()
     }
 
     func stop() {
         isLive = false
+    }
+
+    // ------------------------------------------------------- what happened
+
+    /// What the streaming library made of what was sent.
+    ///
+    /// Counted because a session on a Windows host produced a picture and no
+    /// input at all, and from the phone there was nothing to look at. Every
+    /// `LiSend…` answers; `-2` is "the input stream is not up", which is
+    /// what a connection whose audio start blocked would give, because the
+    /// input stream is started after the audio one. See ``StreamDetails``.
+    private let tally = NSLock()
+    private var accepted = 0
+    private var refused = 0
+    private var lastRefusal: Int32?
+
+    /// A snapshot, safe to read from the main thread while clicks are being
+    /// sent from another.
+    var tallySoFar: (accepted: Int, refused: Int, lastRefusal: Int32?) {
+        tally.lock()
+        defer { tally.unlock() }
+        return (accepted, refused, lastRefusal)
+    }
+
+    /// Record one answer. Every call into the library goes through here.
+    private func noted(_ result: Int32) {
+        tally.lock()
+        if result == 0 {
+            accepted += 1
+        } else {
+            refused += 1
+            lastRefusal = result
+        }
+        tally.unlock()
     }
 
     func send(_ events: [PointerInput]) {
@@ -42,20 +81,20 @@ final class StreamInput {
         for event in events {
             switch event {
             case .move(let dx, let dy):
-                LiSendMouseMoveEvent(dx, dy)
+                noted(LiSendMouseMoveEvent(dx, dy))
             case .moveTo(let x, let y, let referenceWidth, let referenceHeight):
                 // The reference is the picture's own size and the library
                 // scales from it onto the host's real pixels, so nothing
                 // here has to know what the host is streaming at.
-                LiSendMousePositionEvent(x, y, referenceWidth, referenceHeight)
+                noted(LiSendMousePositionEvent(x, y, referenceWidth, referenceHeight))
             case .scroll(let amount):
-                LiSendHighResScrollEvent(amount)
+                noted(LiSendHighResScrollEvent(amount))
             case .scrollHorizontally(let amount):
-                LiSendHighResHScrollEvent(amount)
+                noted(LiSendHighResHScrollEvent(amount))
             case .press(let button):
-                LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), Self.code(button))
+                noted(LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), Self.code(button)))
             case .release(let button):
-                LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), Self.code(button))
+                noted(LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), Self.code(button)))
             case .click(let button):
                 click(button)
             }
@@ -70,11 +109,11 @@ final class StreamInput {
     private func click(_ button: PointerInput.Button) {
         let code = Self.code(button)
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
-            guard self?.isLive == true else { return }
-            LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), code)
+            guard let self, isLive else { return }
+            noted(LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), code))
             Thread.sleep(forTimeInterval: Self.clickHold)
-            guard self?.isLive == true else { return }
-            LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), code)
+            guard isLive else { return }
+            noted(LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), code))
         }
     }
 
@@ -145,8 +184,8 @@ final class StreamInput {
             return
         }
         guard let code = key.code else { return }
-        LiSendKeyboardEvent(code, CChar(KEY_ACTION_DOWN), CChar(modifiers.rawValue))
-        LiSendKeyboardEvent(code, CChar(KEY_ACTION_UP), CChar(modifiers.rawValue))
+        noted(LiSendKeyboardEvent(code, CChar(KEY_ACTION_DOWN), CChar(modifiers.rawValue)))
+        noted(LiSendKeyboardEvent(code, CChar(KEY_ACTION_UP), CChar(modifiers.rawValue)))
     }
 
     /// A character from the on-screen keyboard.
@@ -165,14 +204,14 @@ final class StreamInput {
             // which hosts take when no shortcut is being held.
             if modifiers.isEmpty {
                 let text = String(character)
-                text.withCString { _ = LiSendUtf8TextEvent($0, UInt32(text.utf8.count)) }
+                text.withCString { noted(LiSendUtf8TextEvent($0, UInt32(text.utf8.count))) }
             }
             return
         }
 
         let combined = CChar(modifiers.rawValue | Int32(event.modifier))
-        LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_DOWN), combined)
-        LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_UP), combined)
+        noted(LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_DOWN), combined))
+        noted(LiSendKeyboardEvent(Int16(bitPattern: event.keycode), CChar(KEY_ACTION_UP), combined))
     }
 
     /// A press from a hardware keyboard.
@@ -189,6 +228,6 @@ final class StreamInput {
         guard isLive else { return }
         let amount = Int16(clamping: Int(delta * 10))
         guard amount != 0 else { return }
-        LiSendHighResScrollEvent(amount)
+        noted(LiSendHighResScrollEvent(amount))
     }
 }

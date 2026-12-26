@@ -99,8 +99,9 @@ measured saving rather than a preference:
    both have ordinary Rust tests.
 3. Hand the RTSP session URL, the `appversion` and the session's input key to
    `LiStartConnection`.
-4. On the way out: let go of anything held, stop the connection, `GET
-   /cancel`.
+4. On the way out: let go of anything held and stop the connection. `GET
+   /cancel` only when somebody asked for it — see "Leaving a stream is not
+   ending it".
 
 The Desktop app's id is read from the host's own app list, because Sunshine
 numbers it differently on every machine.
@@ -218,6 +219,10 @@ Said plainly, because everything above reads as though it works:
   back in front of one. In particular nothing has confirmed that 150
   seconds is enough, or that `hostScreen` before every try really does keep
   the display from going back to sleep.
+- **Whether the audio start was ever the cause is unknown.** It could
+  block, it no longer can, and that is the whole of the claim. The Details
+  panel is there so the next session answers it rather than another
+  reading of the source.
 - **No hardware pointer has been tried.** The simulator has no indirect
   pointer to give, so every `UITouch.type == .indirectPointer` path — the
   button mask, the hover, the scroll recognizer — is written and unexercised.
@@ -246,6 +251,97 @@ has** rather than the panel's landscape size. A portrait desktop that fills
 an iPad beats a landscape one squashed into it. Whether that is the right
 answer, or whether a tablet should rotate its own picture inside a portrait
 window, is open.
+
+### The black bars were a flag nobody set
+
+A Windows host logged `"Optimize game settings" is not set in the client!
+Resolution will not be changed`, left its virtual display at 800x600, and
+padded that into the stream. GameStream calls the flag "optimize game
+settings" and a game client reads it that way, which is why Dusk sent 0 with
+a comment about not changing resolution twice. Sunshine does not read it
+that way: `sops` is the flag it checks before it will **resize the display it
+is capturing**, which is the whole of what this client wants from a host. It
+is sent as 1 now.
+
+### Leaving a stream is not ending it
+
+The desktop has had two outcomes for a while — Disconnect leaves the host's
+session running so any machine can resume it, End session closes it — and
+the phone sent `/cancel` on every exit. That also takes the desktop away
+from another device watching the same session, which a Disconnect button has
+no business doing. The tray now has both, and only End session is marked
+dangerous, because only it takes something away.
+
+One exception, and it is the one that stops the fix becoming a new bug: a
+session this device *launched* and never saw a picture from is cancelled on
+the way out. Left open it makes the host read as busy to everybody, over an
+attempt that failed. A *resumed* session is never cancelled that way — it
+was somebody else's first.
+
+### A bitrate decided by one TLS handshake
+
+Both hosts in the first real run sat on the same Wi-Fi as the device and both
+were capped at the remote ceiling of 15 Mbps, because `Network.seen` called
+anything over 15 ms remote. That number was never a round trip: `rttMs` times
+a whole HTTPS request — TCP connect, a fresh TLS handshake with a client
+certificate, a request, an answer — over Wi-Fi against a host that is also
+busy. Fifteen milliseconds is roughly the cost of doing that at all on a
+LAN.
+
+`DuskKit.HostAddress` reads the address instead, which says what it says:
+
+| | |
+|---|---|
+| RFC 1918, link-local, unique local, loopback, a `.local` name | this network |
+| 100.64.0.0/10, and `fd7a:115c:a1e0::/48` | a tunnel — both are what a tailnet hands out |
+| anything else, including a name that is not `.local` | elsewhere |
+
+The Tailscale prefix is checked **before** unique-local, which it is inside;
+checking the other way round calls every tailnet address a LAN and asks a
+tunnel for 80 Mbps. Latency survives only as a backstop: a host on this
+network that takes more than 150 ms is not on a link that will carry it
+either.
+
+### A picture, and no input at all
+
+Twelve seconds of video from the Windows host and not one input event in its
+log after its own nudge at session start, while the Linux host took relative
+moves. Hover-only use of an iPad trackpad would explain it and is not proved.
+What *is* established is a second candidate, and it was worth closing
+whatever the cause:
+
+moonlight-common-c starts its streams in order — video, then audio, then
+input — and the audio one is started by calling `ArInit` synchronously on the
+connection's thread. `ArInit` called `AVAudioSession`'s `setCategory:` and
+`setActive:`, both of which cross to another process, and then opened an
+AudioQueue. A slow one of those delays the **input** stream, and until that
+is up every `LiSend…` returns -2 — a session with a picture and no input,
+which is exactly the shape seen. All of it is off that thread now and
+`ArInit` returns at once; the sound simply starts a fraction of a second
+later, which `playSamples:count:` already coped with.
+
+And so that the next session is not another guess, the tray has a **Details**
+panel:
+
+```
+Picture   2240 x 1200
+Codec     HEVC
+Stream    started
+Input     working · 134 sent
+```
+
+Four facts, each of which would have told one of these bugs from another: the
+size and codec that actually arrived — 800x600 and H.264 is a host that never
+resized its display — whether the connection ever started, how many input
+events the library accepted, and what it answered about the last one it
+refused. `StreamDetails` is in DuskKit and tested, including a test that it
+can carry no address, no machine name and nothing that looks like a key: a
+photograph of this panel is meant to be something anyone can send to anyone.
+
+On a phone held landscape the panel sits beside the keys rather than under
+them — four rows of keys and four lines of Details stacked are taller than
+the screen, and the tray must not run under the on-screen keyboard, which
+hides the one button that would put the keyboard away.
 
 ### A Mac that was asleep
 

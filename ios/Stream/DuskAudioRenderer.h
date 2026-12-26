@@ -20,10 +20,26 @@
 /// time, so a singleton is the honest shape rather than a shortcut.
 @interface DuskAudioRenderer : NSObject
 
-/// Open the device. `NO` means no sound; the session carries on without it.
+/// Open the device, on a thread of its own, and return at once.
+///
+/// **Nothing here may block the caller.** moonlight-common-c starts its
+/// streams in order — video, then audio, then input — and the audio one is
+/// started by calling this synchronously from the connection's own thread.
+/// Anything slow here delays the *input* stream, and until that is up every
+/// `LiSend…` returns -2 and not one keystroke or pointer move reaches the
+/// host. A Windows host logged exactly that shape: twelve seconds of video
+/// and no input event at all after its own nudge at session start.
+///
+/// Two of the calls behind this are known to be slow. `AVAudioSession`'s
+/// `setCategory:` and `setActive:` both cross to another process, and the
+/// first activation after launch is the slow one; `AudioQueueStart` can
+/// wait on the same machinery. So the whole of it happens off this thread
+/// and the session simply has no sound for the fraction of a second it
+/// takes — ``playSamples:count:`` drops frames until the device is there,
+/// which it already did.
 ///
 /// `samplesPerFrame` is per channel, as Opus counts it.
-+ (BOOL)startWithSampleRate:(int)sampleRate
++ (void)startWithSampleRate:(int)sampleRate
                    channels:(int)channels
             samplesPerFrame:(int)samplesPerFrame;
 

@@ -265,18 +265,17 @@ int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, v
         return -1;
     }
 
-    // Mixing rather than ducking, which is what the SDL path asked for by
-    // hand: a stream should not silence somebody's music by starting.
-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
-    [[AVAudioSession sharedInstance] setActive:YES error:nil];
-
-    if (![DuskAudioRenderer startWithSampleRate:opusConfig->sampleRate
-                                       channels:opusConfig->channelCount
-                                samplesPerFrame:opusConfig->samplesPerFrame]) {
-        // DUSK: upstream fails the session. A desktop with no sound is still
-        // a desktop, and this happens for an ordinary reason: a phone call.
-        Log(LOG_E, @"Failed to open the audio device; streaming without sound");
-    }
+    // DUSK: the audio device opens on a thread of its own and this returns
+    // at once. moonlight-common-c starts video, then audio, then input, and
+    // this callback is on that path: AVAudioSession's setCategory: and
+    // setActive: both cross to another process, so a slow one here is a
+    // session with a picture and no input at all — every LiSend… returning
+    // -2 because the input stream never started. Upstream also failed the
+    // session when the device would not open; a desktop with no sound is
+    // still a desktop, and a phone call is an ordinary reason for it.
+    [DuskAudioRenderer startWithSampleRate:opusConfig->sampleRate
+                                  channels:opusConfig->channelCount
+                           samplesPerFrame:opusConfig->samplesPerFrame];
 
     return 0;
 }

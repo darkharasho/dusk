@@ -85,6 +85,31 @@ final class StreamInputUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Fill screen"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    /// The Details panel, which is meant to be the whole of a bug report.
+    func testTheTrayShowsWhatTheStreamIsDoing() throws {
+        let app = streamingPreview()
+
+        let handle = app.buttons["Stream controls"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 30))
+        handle.tap()
+
+        let details = app.staticTexts["stream-details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 10), "the tray should show Details")
+        attach(XCUIScreen.main.screenshot(), named: "tray-details")
+
+        let text = details.label
+        for heading in ["Picture", "Codec", "Stream", "Input"] {
+            XCTAssertTrue(text.contains(heading), "Details should say \(heading), got:\n\(text)")
+        }
+        // Nothing anyone would mind sending to anyone.
+        XCTAssertNil(text.range(of: #"\d+\.\d+\.\d+\.\d+"#, options: .regularExpression))
+        XCTAssertFalse(text.contains("Workshop"))
+
+        // And both ways out are offered, which they were not before.
+        XCTAssertTrue(app.buttons["Disconnect"].exists)
+        XCTAssertTrue(app.buttons["End session"].exists)
+    }
+
     private func attach(_ screenshot: XCUIScreenshot, named name: String) {
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name

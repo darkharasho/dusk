@@ -38,3 +38,9 @@ ios/App/App/capacitor.config.json
 ios/App/CapApp-SPM/.build/
 ios/App/App.xcodeproj/project.xcworkspace/
 ios/App/App.xcodeproj/xcuserdata/
+
+# The two C libraries the streaming client links — libopus and libcrypto,
+# upstream's own prebuilt ones. Fetched by scripts/fetch-ios-deps.sh, pinned
+# by release tag and digest there, and 35 MB of static archives that have no
+# business in a git history.
+ios/vendor/deps/

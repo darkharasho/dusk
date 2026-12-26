@@ -92,8 +92,8 @@ impl std::fmt::Debug for FromClient {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OverlayAction {
-    /// Leave the stream and come back to Dusk. The host keeps the session
-    /// running, so the next stream from any machine resumes it.
+    /// Leave the stream and come back to Dusk. Dusk launches the client with
+    /// `--quit-after`, so this closes the session on the host as well.
     Disconnect,
     /// Leave the stream and close the session on the host too. The client
     /// quits the host's app itself as it goes, so this is said, not asked.
@@ -414,9 +414,9 @@ mod tests {
 
     #[test]
     fn ending_the_session_is_its_own_intent_not_a_disconnect() {
-        // Disconnect leaves the host's session running for the next stream
-        // to resume; ending it closes it on the host. Folding the two
-        // together would lose which one the person asked for.
+        // Both close the session on the host when Dusk launched the stream,
+        // but only this one does whatever the client was launched with.
+        // Folding the two together would lose which one was asked for.
         let mut c = Conversation::new("t");
         c.accept(&ready("t"));
         assert_eq!(

@@ -1844,19 +1844,6 @@ pub async fn save_host_config(
     Ok(())
 }
 
-/// Leave the stream running from this machine, without ending what it is
-/// running. Only a client that speaks the session protocol hears this; the
-/// window only offers it once that client has said something.
-#[tauri::command]
-pub async fn leave_stream(state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
-    let control = state
-        .session_control(&id)
-        .await
-        .ok_or_else(|| "Nothing is streaming from that machine.".to_string())?;
-    control.send(crate::session::ToClient::Disconnect);
-    Ok(())
-}
-
 /// Ask the host to end whatever session is running on it.
 #[tauri::command]
 pub async fn quit_session(

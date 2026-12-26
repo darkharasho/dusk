@@ -66,16 +66,15 @@ Note the shape, because it is what makes this class expensive:
 
 The fix in both cases is the same and it is cheap: **state it on every
 launch**. `stream_args` passes `--absolute-mouse`/`--no-absolute-mouse`,
-`--audio-on-host`/`--no-audio-on-host` and `--no-quit-after` unconditionally.
+`--audio-on-host`/`--no-audio-on-host` and `--quit-after` unconditionally.
 Everything else Dusk sends is omitted when unset, which is right for a value,
 and wrong for any toggle whose stale value can reach the host.
 
 Note that the third of those takes no setting, and that is the other half of
 the lesson. Both ways is right when a person could genuinely want either.
-`quit-after` is not that: Dusk already offers both of its outcomes as two
-separate presses, so the only thing a preference could add is the chance of
-one press silently doing the other's job. **When Dusk already owns the
-policy, state it one way and offer nothing.**
+`quit-after` is not that: leaving a stream ends the session on the host, and a
+session left behind by accident is what people complain about. **When Dusk
+already owns the policy, state it one way and offer nothing.**
 
 **Fourteen toggles are still unstated.** The client has seventeen
 (`addToggleOption` in `app/cli/commandlineparser.cpp:349`), and Dusk now
@@ -88,14 +87,13 @@ ones to fix next:
    settings for streaming.
 2. **`hdr`** — changes what the host encodes.
 
-Done, for the record: **`quit-after`** (`quitAppAfter`) was the worst of the
-three, because it contradicted something Dusk documents. It closes the app on
-the host when a session ends on its own (`session.cpp:1276`), so a stale `1`
-turned the overlay's Disconnect — which is supposed to leave the session up
-for the next machine to resume — into End session, collapsing two controls
-into one with no sign on screen. Forcing it off does not cost the deliberate
-case: End session calls `setShouldExit(true)` (`keyboard.cpp:169`), which
-overrides the preference at the call.
+Done, for the record: **`quit-after`** (`quitAppAfter`). Dusk passed
+`--no-quit-after` until 2026-12-25, so Ctrl+Alt+Shift+Q, closing the window
+and the overlay's Disconnect all left the session running for the next machine
+to resume. In use that read as a session that would not end, so it is now
+`--quit-after`. The client skips it when the connection drops unexpectedly
+(`m_UnexpectedTermination` in `session.cpp`), so a network blip still leaves
+the session to be picked up.
 
 The rest (`vsync`, `frame-pacing`, `yuv444`, `multi-controller`,
 `background-gamepad`, `swap-gamepad-buttons`, `reverse-scroll-direction`,
@@ -1027,10 +1025,9 @@ rather than a summary. Where each side stands:
   one-second stats window it sends `stats`, measured the way the debug
   overlay measures them.
 - **Overlay.** Disconnect sends `overlay_action: disconnect` and then quits
-  without waiting on Dusk, leaving the host's session running for the next
-  stream from any machine to resume. **End session** below it sends
-  `end_session` and quits the same way, but closes the session on the host
-  as it goes, through the client's own quit-and-exit path. An **Open Dusk** row, shown only when Dusk
+  without waiting on Dusk. Dusk's `--quit-after` closes the session on the host
+  as it goes. **End session** below it sends `end_session` and does the same
+  through the client's own quit-and-exit path, whatever it was launched with. An **Open Dusk** row, shown only when Dusk
   launched the stream, sends `settings`. It also releases the mouse and
   minimises a full-screen stream, so the window Dusk raises is not hidden.
   **Release stuck keys** sends nothing over the channel: it is the client
@@ -1054,9 +1051,7 @@ rather than a summary. Where each side stands:
 Not done yet:
 
 - `quality` has no row, and `SetQuality` needs the stream renegotiated.
-- Dusk's UI sends `Disconnect` (**Leave the stream**, beside the live numbers,
-  which leaves the game running on the host, unlike **End the session**).
-  Nothing sends `ShowOverlay` or `HostDisplay` yet. `ShowOverlay` is no use
+- Nothing sends `ShowOverlay` or `HostDisplay` yet. `ShowOverlay` is no use
   from Dusk's window until the fork also restores a stream window that the
   overlay's Open Dusk minimised. `HostDisplay` needs the host's display list,
   which Dusk does not have.

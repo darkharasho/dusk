@@ -212,21 +212,18 @@ fn stream_args(host: &str, app: &str, options: &StreamOptions) -> Vec<String> {
         }
         .into(),
     );
-    // Always off, and with no setting behind it, unlike the three above.
+    // Always on, and with no setting behind it, unlike the three above.
     //
-    // `quitAppAfter` closes the app on the host when a session ends on its
-    // own (`session.cpp:1276` in the fork). Dusk already offers both
-    // outcomes as two separate things a person presses: leaving a stream
-    // keeps the session up for any machine to resume, and End the session
-    // closes it. A remembered `1` here silently turns the first into the
-    // second, so the two controls do the same thing with nothing on screen
-    // admitting it.
+    // `quitAppAfter` closes the session on the host once the stream is left,
+    // whichever way that is: the hotkey, the window closing, the overlay's
+    // Disconnect. Dusk used to pass `--no-quit-after` so a session could be
+    // resumed later, and in practice that left hosts stuck in sessions
+    // people thought they had ended.
     //
-    // There is nothing to configure, because what it would configure is
-    // already a button. Ending the session deliberately still works: the
-    // overlay's End session calls `setShouldExit(true)`, which overrides
-    // this at the call rather than reading the preference.
-    args.push("--no-quit-after".into());
+    // The client only does this for a stream that was left on purpose. One
+    // whose connection dropped keeps its session, so a network blip does not
+    // close a game and the next connection picks it up.
+    args.push("--quit-after".into());
     args
 }
 
@@ -1025,7 +1022,7 @@ mod tests {
                 "--no-audio-on-host",
                 "--capture-system-keys",
                 "never",
-                "--no-quit-after"
+                "--quit-after"
             ]
         );
     }
@@ -1050,7 +1047,7 @@ mod tests {
                 "--no-audio-on-host",
                 "--capture-system-keys",
                 "never",
-                "--no-quit-after"
+                "--quit-after"
             ]
         );
 
@@ -1108,14 +1105,11 @@ mod tests {
         assert_eq!(args[at + 1], "never");
     }
 
-    /// Leaving a stream must never close what is running on the host. That
-    /// is End the session, a different press, and the client's remembered
-    /// `quitAppAfter` is perfectly able to turn the first into the second
-    /// with nothing on screen saying so. Stated on every launch, one way
-    /// only: there is nothing to configure here, because what it would
-    /// configure is already two buttons.
+    /// Leaving a stream closes the session on the host, however it is left:
+    /// the hotkey, the window closing, the overlay's Disconnect. Stated on
+    /// every launch, so the client's remembered `quitAppAfter` has no say.
     #[test]
-    fn leaving_a_stream_never_closes_the_app_on_the_host() {
+    fn leaving_a_stream_ends_the_session_on_the_host() {
         for options in [
             StreamOptions::default(),
             StreamOptions {
@@ -1125,11 +1119,8 @@ mod tests {
             },
         ] {
             let args = stream_args("host", "Desktop", &options);
-            assert!(args.contains(&"--no-quit-after".to_string()));
-            assert!(
-                !args.contains(&"--quit-after".to_string()),
-                "the host's app is never closed by a stream merely ending"
-            );
+            assert!(args.contains(&"--quit-after".to_string()));
+            assert!(!args.contains(&"--no-quit-after".to_string()));
         }
     }
 
@@ -1154,7 +1145,7 @@ mod tests {
                 "--no-audio-on-host",
                 "--capture-system-keys",
                 "never",
-                "--no-quit-after"
+                "--quit-after"
             ]
         );
         assert_eq!(codec_arg(crate::store::Codec::Hevc), "HEVC");

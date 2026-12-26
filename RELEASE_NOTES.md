@@ -1,5 +1,23 @@
 # Release Notes
 
+Version v0.3.75 — December 25, 2026
+
+Leaving a stream ends the session on the other machine.
+
+## Changes
+
+- **Disconnecting ends the session.** Ctrl+Alt+Shift+Q, closing the stream
+  window and Disconnect in the overlay used to leave the session running on the
+  machine you were streaming from. They now end it, the same as End session.
+  Quitting Dusk during a stream ends it too.
+- **A dropped connection keeps your session.** If the network cuts out, what you
+  were running stays open, and connecting again picks it up.
+- **"Leave the stream" is gone from a machine's panel.** It promised to keep the
+  session running. "End the session" is still there.
+
+Update the computer you watch the stream on. The machines being
+streamed do not need it for this change.
+
 Version v0.3.74 — December 25, 2026
 
 Puts back the streaming client that works on a Mac.

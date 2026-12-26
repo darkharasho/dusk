@@ -15,9 +15,20 @@ import Foundation
 public enum PointerInput: Sendable, Equatable {
     /// Move the pointer by this much, in the host's own pixels.
     case move(dx: Int16, dy: Int16)
+    /// Put the pointer *there*, in a reference space of this size.
+    ///
+    /// What an indirect pointer — an iPad's trackpad or mouse — produces,
+    /// and the one case a finger never does. A finger is a trackpad under
+    /// the pointer and has no position to speak of; a pointer has a position
+    /// on the glass and the desktop's own pointer has to be at the same
+    /// place, or hovering over a menu highlights the wrong item.
+    case moveTo(x: Int16, y: Int16, referenceWidth: Int16, referenceHeight: Int16)
     /// Scroll by this much. Positive is content moving up — the same
     /// direction a trackpad's two fingers moving up scrolls a page.
     case scroll(amount: Int16)
+    /// Scroll sideways by this much, which only a trackpad or a wheel with a
+    /// second axis can ask for.
+    case scrollHorizontally(amount: Int16)
     case press(Button)
     case release(Button)
     /// Press and release, for a tap. One value rather than two so the pair

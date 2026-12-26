@@ -79,6 +79,42 @@ public struct StreamSettings: Sendable, Equatable {
         public static let duskDefault: VideoFormats = [.hevc, .h264]
     }
 
+    /// The largest picture H.264 can carry, per side.
+    ///
+    /// Level 6.2's 8192x4320 is the paper limit; what actually decodes on an
+    /// Apple device is 4096 either way, and above that HEVC is the only
+    /// offer worth making.
+    static let h264Limit: UInt32 = 4096
+
+    /// Which codecs to offer, given what the host answered with.
+    ///
+    /// The one place a measured encoder bug turns into a decision. An AMD
+    /// card on Linux encodes HEVC in macroblocks of 64x16 and *sends* the
+    /// padding, so a picture whose width is not a multiple of 64 or whose
+    /// height is not a multiple of 16 arrives with a green band down its
+    /// right edge and along its bottom. H.264 on the same card is clean at
+    /// any size.
+    ///
+    /// So: a host that answered with a size that needs no padding gets both
+    /// codecs, and so does a host that said it runs Windows or macOS, where
+    /// the bug is not. Anything else — including a host that said nothing,
+    /// which is what the 1920x1080 fallback is — is offered H.264 alone.
+    /// Half the bitrate for the same picture is a real cost and a green
+    /// border is not a picture at all.
+    ///
+    /// Above what H.264 can decode, HEVC stays whatever the alignment says:
+    /// a stream H.264 cannot carry is not a fallback.
+    public static func formats(
+        forAnswered size: (width: UInt32, height: UInt32), hostOS: String?
+    ) -> VideoFormats {
+        if size.width > h264Limit || size.height > h264Limit { return .duskDefault }
+        if EncoderSize.isAligned(width: size.width, height: size.height) { return .duskDefault }
+        switch hostOS?.lowercased() {
+        case "windows", "macos": return .duskDefault
+        default: return [.h264]
+        }
+    }
+
     /// The settings to ask for, given what the host said it can stream and
     /// what this device is.
     ///

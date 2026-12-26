@@ -13,7 +13,6 @@ pub mod identity;
 pub mod stream_log;
 
 pub use cli::Moonlight;
-pub use identity::ClientIdentity;
 
 // ------------------------------------------------- the Linux settings store
 

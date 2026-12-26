@@ -1,0 +1,4 @@
+module CDuskFFI {
+    header "dusk.h"
+    export *
+}

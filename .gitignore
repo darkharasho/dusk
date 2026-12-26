@@ -26,3 +26,21 @@ src-tauri/sunshine/*
 
 # Written by the release workflow with the exact helper versions shipped.
 src-tauri/licenses/versions.txt
+
+# iOS: built artefacts
+src-tauri/ffi/build/
+ios/DuskKit/.build/
+
+# iOS: the phone web build, and what Capacitor copies from it
+out/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/CapApp-SPM/.build/
+ios/App/App.xcodeproj/project.xcworkspace/
+ios/App/App.xcodeproj/xcuserdata/
+
+# The two C libraries the streaming client links — libopus and libcrypto,
+# upstream's own prebuilt ones. Fetched by scripts/fetch-ios-deps.sh, pinned
+# by release tag and digest there, and 35 MB of static archives that have no
+# business in a git history.
+ios/vendor/deps/

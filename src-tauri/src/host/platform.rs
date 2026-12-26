@@ -285,9 +285,14 @@ impl HostBackend for LinuxHost {
     fn capabilities(&self) -> HostCapabilities {
         HostCapabilities {
             support_tier: SupportTier::Supported,
-            // No virtual display here — no driver Dusk can install, and
-            // `amdgpu` has no VIRTUAL output — but the real output's mode
-            // can be changed around a stream; see `host::screen_mode`.
+            // Two ways, depending on the session, and
+            // `virtual_screen::enable` picks between them: a kernel virtual
+            // display on Wayland (`host::virtual_output`), or the real
+            // output's mode on X11 (`host::screen_mode`). The capability is
+            // the same either way; which one this machine has is
+            // `virtual_screen::mechanism`, and it is what the setting's
+            // wording turns on — only one of the two leaves the screen the
+            // person is sitting at alone.
             sized_screen: true,
             gamepad_input: true,
             system_audio: true,

@@ -10,6 +10,9 @@ use async_trait::async_trait;
 use crate::model::{HostCapabilities, HostPlatform, HostState, HostStatus};
 use crate::sunshine::Credentials;
 
+/// Driving `kscreen-doctor`. Separate from `virtual_output` so it can be
+/// compiled and run against a real KDE box without the rest of Dusk.
+pub mod kscreen;
 pub mod mock;
 pub mod platform;
 pub mod pointer_intent;
@@ -20,6 +23,10 @@ pub mod pointer_watch_kwin;
 pub mod pointer_watch_windows;
 pub mod screen_mode;
 pub mod service;
+/// Compiled everywhere and called only on Linux, as `screen_mode` is: a
+/// kernel virtual display plus `kscreen-doctor` is the only route to a
+/// stream-sized screen on Wayland.
+pub mod virtual_output;
 pub mod virtual_screen;
 pub mod watchdog;
 

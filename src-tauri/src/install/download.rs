@@ -103,13 +103,10 @@ pub async fn fetch(
     Ok(final_path)
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
+// Four callers wanted this, two of them in the pairing path, so it moved to
+// `dusk_core::hex`. Re-exported here because a release asset's digest is
+// still the reason it exists.
+pub(crate) use dusk_core::hex::hex;
 
 #[cfg(test)]
 mod tests {

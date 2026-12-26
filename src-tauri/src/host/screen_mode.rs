@@ -47,6 +47,37 @@
 //! Not done: the client's frame rate is ignored, so a mode is chosen by
 //! size and keeps whatever rate `xrandr` picks first for it.
 //!
+//! # Why Wayland is ruled out, and what it would take
+//!
+//! [`available`] refuses a Wayland session outright. That is not caution
+//! about `xrandr` alone — there is currently no route to this on KDE
+//! Wayland at all. Measured against Bazzite running KWin 6.8.4, with
+//! Sunshine on `capture = kwin`:
+//!
+//! - **KWin exposes no output management on D-Bus.** `/KWin` has
+//!   `activeOutputName` to read and nothing to set; the rest of the tree is
+//!   `VirtualDesktopManager` — virtual *desktops*, not outputs —
+//!   `ScreenShot2`, and `Effect/OutputLocator1`.
+//! - **`kwin_wayland --virtual` and `--output-count` are startup flags** for
+//!   nested, windowed mode. Neither reaches a compositor already running the
+//!   session.
+//! - **A custom mode on the physical output is the trap this module already
+//!   avoids on X11.** `kscreen-doctor` does carry `addCustomMode`, but
+//!   pointing a panel at a size it has no mode for is exactly what
+//!   `Plan::Scaled` exists to not do, and on Wayland there is no framebuffer
+//!   to scale instead.
+//!
+//! What works instead is a kernel virtual display, and that is
+//! [`super::virtual_output`]'s job rather than this file's: `modprobe vkms`,
+//! a custom mode of the client's shape, and Sunshine pinned to the output by
+//! name. Proved by streaming it. A custom mode is safe *there* and not here
+//! for the reason this module turns on — nothing is behind a virtual output
+//! to be driven out of range.
+//!
+//! So on Linux the two are picked between rather than ranked:
+//! [`super::virtual_screen::enable`] sends a Wayland session to
+//! `virtual_output` and everything else here.
+//!
 //! Only Linux calls any of this, but it is compiled everywhere on purpose:
 //! reading `xrandr` output and merging Sunshine's prep commands are plain
 //! text handling, and the tests for them are worth running on whichever
@@ -607,7 +638,15 @@ pub async fn enable(
     api.restart(credentials).await.map_err(|e| e.to_string())
 }
 
-pub async fn disable(
+/// Take the prep command out and put the screen back, without restarting.
+///
+/// The whole of turning this mechanism off, bar the restart.
+/// [`super::virtual_screen::disable`] owns that, because it turns *both*
+/// Linux mechanisms off and two restarts is not merely slow — each one drops
+/// whatever is streaming. There is deliberately no `disable` here to pair
+/// with [`enable`]: one existed, did its own restart, and became unreachable
+/// the moment the two were composed.
+pub(super) async fn clear_config(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,
 ) -> Result<(), String> {
@@ -616,7 +655,7 @@ pub async fn disable(
     // A stream interrupted by turning the setting off has no `undo` left to
     // run, so the screen is put back now rather than at the next stream.
     let _ = restore();
-    api.restart(credentials).await.map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// Whether a stream has the screen resized right now.

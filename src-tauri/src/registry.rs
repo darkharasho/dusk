@@ -189,6 +189,14 @@ impl Registry {
     /// `own` is this machine's own id, which is already the self card and
     /// must not appear twice.
     pub fn sync_account(&mut self, entries: &[crate::account::AccountMachine], own: Option<&str>) {
+        // A phone or a tablet signs in and publishes an entry like any other
+        // machine, so its pairing requests check out. But nothing can be
+        // streamed *from* one — iOS will not let an app capture another
+        // app's screen — so a card for it would offer a stream that cannot
+        // exist. It stays on the account and out of the grid.
+        let entries: Vec<crate::account::AccountMachine> =
+            entries.iter().filter(|m| !m.client).cloned().collect();
+        let entries = entries.as_slice();
         // The account list is what decides whose machine this is, and it
         // decides it again on every tick rather than once.
         //
@@ -720,7 +728,25 @@ mod account_tests {
             id: id.into(),
             name: name.into(),
             addresses: addresses.iter().map(|a| a.to_string()).collect(),
+            client: false,
         }
+    }
+
+    #[test]
+    fn a_machine_that_can_only_connect_gets_no_card() {
+        // A phone on the account is yours and is not a machine to connect
+        // to. Before this it arrived as a placeholder card with no address,
+        // which read as one of your hosts being switched off.
+        let mut r = registry();
+        let mut all = entries();
+        all.push(crate::account::AccountMachine {
+            client: true,
+            ..machine("ddd", "Pocket", &[])
+        });
+        r.sync_account(&all, Some("ccc"));
+        let names: Vec<String> = r.devices().into_iter().map(|d| d.name).collect();
+        assert!(!names.contains(&"Pocket".to_string()), "{names:?}");
+        assert!(names.contains(&"Venus".to_string()), "{names:?}");
     }
 
     fn entries() -> Vec<crate::account::AccountMachine> {

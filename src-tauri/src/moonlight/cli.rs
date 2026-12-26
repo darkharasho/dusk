@@ -31,9 +31,10 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::OnceCell;
 
-/// Pairing waits on a person walking to another machine and typing four
-/// digits, so it gets a generous budget.
-pub(crate) const PAIR_TIMEOUT: Duration = Duration::from_secs(120);
+// The pairing budget is a property of the exchange, not of this client, and
+// the host's own PIN window is derived from it — so it lives in
+// `dusk_core::peer` where both ends can see it.
+pub(crate) use dusk_core::peer::PAIR_TIMEOUT;
 
 /// Everything else talks to a host that is either there or not. Measured
 /// against moonlight-qt 6.x, `quit` against a host that will not answer

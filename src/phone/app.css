@@ -1,0 +1,259 @@
+/*
+ * What axi-design does not already draw, for a phone or a tablet.
+ *
+ * The look is the desktop's: the same language, the same ink, the same card.
+ * What lives here is only what a touch screen changes -- the unsafe areas and
+ * the size of a thumb -- plus the few `dusk-` rules the two apps share by
+ * name. The desktop's own stylesheet is not imported, because the rest of it
+ * lays out a titlebar and settings pages this app does not have.
+ */
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The masthead is not in the page: it is a native strip above the web view,
+   so that a pull moves the list and nothing else (`MastheadView.swift`).
+   What is left here owns only the unsafe areas at the sides and the
+   bottom — the top one belongs to the strip. */
+.dusk-page {
+  padding-left: calc(env(safe-area-inset-left) + 18px);
+  padding-right: calc(env(safe-area-inset-right) + 18px);
+  padding-top: 22px;
+  /* The strip above is a native view and the scroll view is inset by its
+     height, so the page starts under it and scrolls out from behind it. */
+  padding-bottom: calc(env(safe-area-inset-bottom) + 40px);
+}
+
+.dusk-page :where(p),
+.axi-modal__body :where(p) {
+  margin: 0;
+}
+
+.dusk-mark {
+  width: 34px;
+  height: 34px;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.dusk-icon {
+  display: inline-flex;
+}
+
+.dusk-icon .axi-icon {
+  --axi-icon-size: 14px;
+  vertical-align: 0;
+}
+
+/* 44pt is Apple's own minimum, and the point below which a thumb misses. */
+.axi-btn {
+  min-height: 44px;
+}
+
+.dusk-row__end {
+  margin-left: auto;
+}
+
+.dusk-section__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+  margin-bottom: 14px;
+}
+
+.dusk-section__head .axi-eyebrow {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dusk-count {
+  font: var(--axi-t-micro);
+  color: var(--axi-text-dim);
+  padding: 3px 6px;
+  border: var(--axi-border-hairline) solid var(--axi-rule);
+}
+
+.dusk-looking {
+  --axi-row-gap: 8px;
+  --axi-spinner-size: 12px;
+  font: var(--axi-t-small);
+  color: var(--axi-text-dim);
+}
+
+.dusk-grid {
+  --axi-grid-min: 280px;
+}
+
+.dusk-notice {
+  margin-bottom: 22px;
+}
+
+.dusk-card__address,
+.dusk-card__detail {
+  font-family: var(--axi-mono);
+}
+
+.dusk-card__detail {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.dusk-empty {
+  text-align: center;
+}
+
+.dusk-empty > * {
+  margin-inline: auto;
+}
+
+.dusk-empty__body {
+  max-width: 46ch;
+}
+
+.dusk-field {
+  display: grid;
+  gap: 5px;
+}
+
+.dusk-field > label {
+  font: var(--axi-t-small);
+  color: var(--axi-text-dim);
+}
+
+/* Below 16px iOS zooms the page in on focus and leaves it there. */
+.dusk-field .axi-input {
+  font-size: 16px;
+  min-height: 44px;
+}
+
+.dusk-pin {
+  font-family: var(--axi-mono);
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  /* The tracking is applied to the right of each glyph, including the last,
+     which would otherwise sit visibly off-centre. */
+  text-indent: 0.22em;
+  text-align: center;
+  color: var(--axi-accent);
+}
+
+/* A card's action runs its full width, so its label sits in the middle. */
+.axi-card > .axi-btn {
+  justify-content: center;
+}
+
+.axi-modal {
+  width: min(420px, calc(100vw - 36px));
+}
+
+/* Settings: the desktop's rail and body (`.dusk-settings-page`), but the
+   rail across the top, because 200px of it beside the content leaves a
+   phone nothing. */
+.dusk-settings {
+  display: grid;
+  gap: 18px;
+  align-items: start;
+}
+
+/* The rail is a column in the language, which is right beside a page and
+   wrong above one: two items stacked across a phone's width read as two
+   headings rather than as a choice. */
+.dusk-settings__nav {
+  flex-direction: row;
+  gap: 6px;
+}
+
+.dusk-settings__nav .axi-rail__item {
+  flex: 1 1 0;
+}
+
+.dusk-settings__nav .axi-rail__item {
+  min-height: 44px;
+  justify-content: center;
+}
+
+.dusk-settings__nav .dusk-icon .axi-icon {
+  --axi-icon-size: 15px;
+}
+
+.dusk-settings__body {
+  min-width: 0;
+}
+
+.dusk-settings__body > h2 {
+  margin: 0;
+}
+
+/* GitHub's device code is nine characters, not a PIN's four, and at the
+   PIN's size it wraps mid-code — which is the one thing a code being copied
+   by eye must not do. Sized to the width it has. */
+.dusk-code {
+  font-family: var(--axi-mono);
+  font-size: clamp(22px, 7vw, 34px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--axi-accent);
+}
+
+/* A row of actions wraps rather than squeezing: two full-size buttons do not
+   fit across a phone, and a button that has been squeezed below 44pt is one
+   a thumb misses. */
+.dusk-actions {
+  flex-wrap: wrap;
+}
+
+.dusk-actions > .axi-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.dusk-list {
+  --axi-stack-gap: 8px;
+}
+
+.dusk-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: block;
+}
+
+.dusk-section + .dusk-section {
+  margin-top: 28px;
+}
+
+/* Why a machine of yours has not paired itself, said quietly under its
+   address. Small, dim, and wrapped: it is a sentence from the host, not a
+   label. */
+.dusk-card__problem {
+  font: var(--axi-t-small);
+  line-height: 1.35;
+}
+
+/* A card whose machine can be streamed from is a button. It needs to look
+   like one without becoming one: the Pair button on an unpaired card is
+   still the only thing on a card that is pressable, and making every card
+   look alike would hide which. So: a pointer and a lift, and nothing that
+   changes the card's own ink. */
+.dusk-card--open {
+  cursor: pointer;
+}
+
+.dusk-card--open:active {
+  transform: translate(2px, 2px);
+}

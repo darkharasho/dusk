@@ -779,10 +779,12 @@ mod tests {
     }
 
     fn stored(pairings: &[crate::store::AccountPairing]) -> Mutex<Store> {
-        Mutex::new(Store {
-            account_pairings: pairings.to_vec(),
-            ..Default::default()
-        })
+        // Built by mutation rather than `..Default::default()`: `Store` keeps
+        // a private fingerprint of what it last read, and struct-update
+        // syntax needs every field visible from here.
+        let mut store = Store::default();
+        store.account_pairings = pairings.to_vec();
+        Mutex::new(store)
     }
 
     #[tokio::test]

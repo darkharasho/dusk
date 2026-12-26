@@ -4,7 +4,6 @@
 //! control and streaming are the next two milestones.
 
 mod account;
-mod applist;
 mod applog;
 mod cert_pairing;
 mod cli;
@@ -14,21 +13,36 @@ mod discovery;
 mod host;
 mod install;
 mod mockdata;
-mod model;
 mod moonlight;
 mod netcheck;
 mod peer;
 mod poller;
 mod registry;
 mod secrets;
-mod serverinfo;
 mod session;
 mod startup;
 mod state;
-mod store;
 mod sunshine;
 mod tray;
 mod updates;
+
+/// The platform-independent half, re-exported at the paths the rest of the
+/// app already used. `dusk-core` holds the host records, the GameStream
+/// queries and the pairing material — everything a machine that can only
+/// *connect* still needs — so an iOS client can link it without any of the
+/// hosting, service and tray code around it.
+pub use dusk_core::{applist, model, serverinfo, store};
+
+/// The TLS-resumption regression guard. Lives here rather than in
+/// `dusk-core` because it reads moonlight-qt's own identity store, which is
+/// desktop-only.
+#[cfg(test)]
+mod tls_live_test;
+
+/// Pairing with a real Sunshine, end to end. Here rather than in
+/// `dusk-core` because only this crate can submit the PIN the host waits for.
+#[cfg(test)]
+mod pairing_live_test;
 
 use std::collections::HashSet;
 use std::sync::Arc;

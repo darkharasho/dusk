@@ -11,7 +11,8 @@ and a hard-edged 16px icon looks broken next to its neighbours.
 
     python3 scripts/make_icon.py
 
-Writes the PNG set, icon.ico, and on macOS icon.icns into src-tauri/icons/.
+Writes the PNG set, icon.ico, and on macOS icon.icns into src-tauri/icons/,
+and the phone app's icon and launch image into its asset catalogue.
 """
 
 import os
@@ -41,6 +42,11 @@ INSET = 0.085
 RADIUS = 0.2237  # Big Sur's corner radius as a fraction of the side.
 
 SS = 8  # supersampling factor
+
+IOS_ASSETS = os.path.join(HERE, os.pardir, "ios", "App", "App", "Assets.xcassets")
+# The phone UI's own background (`capacitor.config.ts`), so the launch screen
+# and the first paint are one colour.
+IOS_LAUNCH = (0x0F, 0x0F, 0x12)
 
 
 def _disc(draw, size, circle, fill):
@@ -128,8 +134,40 @@ def tray_mark(size):
     return out.resize((size, size), Image.LANCZOS)
 
 
+def ios_art(size, background, height):
+    """The mark centred on an opaque square, `height` of the side tall.
+
+    iOS cuts the corners itself and rejects an icon with an alpha channel, so
+    this has no tile and no transparency. The mark is centred by its ink, as
+    in the tray, since there is no tile edge to balance it against.
+    """
+    tall = int(round(size * height))
+    big = int(tall / (CRESCENT[2] * 2)) + 1
+    ink = tray_mark(big)
+    ink = ink.crop(ink.getbbox())
+    ink = ink.resize((round(ink.width * tall / ink.height), tall), Image.LANCZOS)
+    out = Image.new("RGB", (size, size), background)
+    out.paste(ink, ((size - ink.width) // 2, (size - ink.height) // 2), ink)
+    return out
+
+
+def write_ios():
+    ios_art(1024, BACKDROP[:3], 0.60).save(
+        os.path.join(IOS_ASSETS, "AppIcon.appiconset", "AppIcon-512@2x.png")
+    )
+    print("wrote the iOS icon")
+
+    # Scaled to fill, so a tall phone shows only the middle of the square.
+    launch = ios_art(2732, IOS_LAUNCH, 0.10)
+    for name in ("splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"):
+        launch.save(os.path.join(IOS_ASSETS, "Splash.imageset", name), optimize=True)
+    print("wrote the iOS launch image")
+
+
 def main():
     os.makedirs(ICONS, exist_ok=True)
+
+    write_ios()
 
     # Tauri's expected set, plus the sizes Windows and the web want.
     for name, size in [

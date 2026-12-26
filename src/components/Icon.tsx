@@ -7,12 +7,13 @@ import upload from "@axiapps/axi-design/icons/upload.svg?raw";
 import check from "@axiapps/axi-design/icons/circle-check.svg?raw";
 import sliders from "@axiapps/axi-design/icons/settings-2.svg?raw";
 import info from "@axiapps/axi-design/icons/info.svg?raw";
+import copy from "@axiapps/axi-design/icons/copy.svg?raw";
 
 /**
  * The language's own icons, inlined so they take `currentColor`. Each is a
  * static file from the design package, never anything a user typed.
  */
-const ICONS = { plus, refresh, user, clock, play, upload, check, sliders, info } as const;
+const ICONS = { plus, refresh, user, clock, play, upload, check, sliders, info, copy } as const;
 
 export type IconName = keyof typeof ICONS;
 

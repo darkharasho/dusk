@@ -220,7 +220,11 @@ pub async fn pair_device(
     let pairing = moonlight(&inner)?.pair(&address, &pin);
     tokio::pin!(pairing);
     let proof = inner.account.proof(&pin).await;
-    let asking = crate::peer::ask(crate::peer::host_part(&address), &pin, proof, || {
+    // What the host files this machine under. Its own name, as it always
+    // has been; only a client with no useful host name passes something
+    // else — see `peer::ask`.
+    let me = crate::peer::host_name();
+    let asking = crate::peer::ask(crate::peer::host_part(&address), &pin, &me, proof, || {
         progress("waitingForApproval")
     });
     tokio::pin!(asking);

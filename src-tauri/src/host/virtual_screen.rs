@@ -34,39 +34,60 @@
 /// The common monitors in each shape, plus the laptops and handhelds whose
 /// panels are a size of their own. A size missing here still streams, just
 /// at the nearest listed size of the same shape.
+///
+/// **There is room for about thirty of these**, and adding one means taking
+/// one out — see [`MAX_MODES`], which is a measured limit of the driver and
+/// not a preference. What the list has to cover is every *shape*, because
+/// [`best_mode`] answers a size it does not hold with the largest listed one
+/// of the same shape that fits inside it: a shape missing streams with bars,
+/// a size missing streams slightly smaller and nobody can see it. So the
+/// sizes below are the smallest of each shape that serve the rest, which is
+/// why several obvious panels — 1600x900, 3200x1800, 1440x900, 1680x1050,
+/// 2880x1800, 3840x2400, 5120x2160, 2880x1920, 3000x2000 — are deliberately
+/// absent: each is the same shape as one still here that fits within it.
 pub const MODES: &[(u32, u32)] = &[
     // 16:9
     (1280, 720),
-    (1600, 900),
     (1920, 1080),
     (2560, 1440),
-    (3200, 1800),
     (3840, 2160),
     // 16:10, and the Steam Deck
     (1280, 800),
-    (1440, 900),
-    (1680, 1050),
     (1920, 1200),
     (2560, 1600),
-    (2880, 1800),
-    (3840, 2400),
-    // Ultrawide
+    // Ultrawide. 2560x1080 is also the shape of 5120x2160.
     (2560, 1080),
     (3440, 1440),
     (3840, 1600),
-    (5120, 2160),
     // Super ultrawide
     (3840, 1080),
     (5120, 1440),
-    // 3:2
+    // 3:2, which serves the larger Surfaces by fitting inside them.
     (2256, 1504),
-    (2880, 1920),
-    (3000, 2000),
     // MacBooks
     (2560, 1664),
     (2880, 1864),
     (3024, 1964),
     (3456, 2234),
+    // iPads. A tablet watching a desktop is the shape nothing else here
+    // covers: the nearest listed mode for an 11-inch iPad was 2256x1504,
+    // which is 3:2 against the iPad's 1.43 and so streams with bars on a
+    // device whose whole appeal is that the desktop fills it.
+    (2048, 1536),
+    (2266, 1488),
+    (2360, 1640),
+    (2388, 1668),
+    (2420, 1668),
+    (2732, 2048),
+    (2752, 2064),
+    // iPhones, which are 19.5:9 and were otherwise offered 16:9 or an
+    // ultrawide mode — the first bars a phone, the second crops it.
+    (2532, 1170),
+    (2556, 1179),
+    (2622, 1206),
+    (2778, 1284),
+    (2796, 1290),
+    (2868, 1320),
 ];
 
 /// Refresh rates offered at every size. Sunshine sets the client's frame
@@ -398,22 +419,51 @@ pub async fn disable(
 
 // ------------------------------------------------------------------- linux
 
-/// Linux has no virtual display to stream, so it resizes the screen the host
-/// is really using; [`super::screen_mode`] is the whole of that difference.
+/// Linux has two mechanisms and they are not interchangeable.
+///
+/// On X11, [`super::screen_mode`] scales the framebuffer of the output the
+/// host is really using: no root, no second output, but the person sitting
+/// there watches their screen change for the length of the stream.
+///
+/// On Wayland there is no framebuffer to scale and KWin manages no outputs
+/// over D-Bus, so [`super::virtual_output`] gives the stream a screen of its
+/// own from a kernel virtual display instead — which leaves the host's
+/// monitors alone, and costs a polkit prompt once.
+///
+/// Wayland is checked first because a Wayland session is the case
+/// `screen_mode` refuses outright, so there is nothing to fall back to.
 #[cfg(target_os = "linux")]
 pub async fn enable(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,
 ) -> Result<(), String> {
+    if super::virtual_output::available() {
+        return super::virtual_output::enable(api, credentials).await;
+    }
     super::screen_mode::enable(api, credentials).await
 }
 
+/// Turn both off, whichever is on.
+///
+/// Not "the one that `available` says", because what is available can change
+/// between turning it on and turning it off — a module unloaded, a session
+/// swapped — and the half left behind would be a Sunshine pinned to an
+/// output that no longer exists.
 #[cfg(target_os = "linux")]
 pub async fn disable(
     api: &crate::sunshine::SunshineApi,
     credentials: &crate::sunshine::Credentials,
 ) -> Result<(), String> {
-    super::screen_mode::disable(api, credentials).await
+    // Both configurations are cleared, then the host is restarted once.
+    // Each mechanism's own `disable` restarts, and two restarts is not
+    // merely slow — each one drops whatever is streaming.
+    let wayland = super::virtual_output::clear_config(api, credentials).await;
+    let x11 = super::screen_mode::clear_config(api, credentials).await;
+    let restarted = api.restart(credentials).await.map_err(|e| e.to_string());
+    // The output is parked after the restart, so Sunshine is already
+    // unpinned by the time it goes.
+    let parked = super::kscreen::disable_output();
+    wayland.and(x11).and(restarted).and(parked)
 }
 
 // ----------------------------------------------------------- everywhere else
@@ -447,6 +497,11 @@ pub fn current_modes() -> Vec<(u32, u32)> {
     }
     #[cfg(target_os = "linux")]
     {
+        if super::virtual_output::available() {
+            // The virtual output takes a mode of any shape, so nothing here
+            // bounds what can be offered; `offer_for` answers directly.
+            return Vec::new();
+        }
         super::screen_mode::modes()
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -466,6 +521,11 @@ pub fn offer_for(want: (u32, u32)) -> Option<(u32, u32)> {
     }
     #[cfg(target_os = "linux")]
     {
+        if super::virtual_output::available() {
+            return super::kscreen::offer(want)
+                .map_err(|err| eprintln!("dusk: could not size the virtual display: {err}"))
+                .ok();
+        }
         super::screen_mode::offer_for(want)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -488,6 +548,11 @@ pub fn mechanism() -> crate::model::ScreenMechanism {
     }
     #[cfg(target_os = "linux")]
     {
+        // A screen of its own, as on Windows — the host's monitors are not
+        // touched — so it reports as the same mechanism rather than a third.
+        if super::virtual_output::available() {
+            return ScreenMechanism::VirtualDisplay;
+        }
         if super::screen_mode::available() {
             return ScreenMechanism::HostOutput;
         }
@@ -658,7 +723,10 @@ mod tests {
 
     #[test]
     fn a_shape_with_nothing_listed_gets_the_largest_that_fits() {
-        assert_eq!(best_mode((2048, 1536), MODES), Some((1920, 1200)));
+        // 5:4, which nothing here is: the old square monitors predate every
+        // shape in the list. This was 2048x1536 until the iPads were added,
+        // and 4:3 stopped being an unlisted shape.
+        assert_eq!(best_mode((1280, 1024), MODES), Some((1280, 800)));
     }
 
     #[test]
@@ -743,5 +811,56 @@ mod tests {
         assert!(s.contains(r"/restart-device 'ROOT\DISPLAY\0000'"));
         assert!(s.contains("Disable-PnpDevice"));
         assert!(s.starts_with("$ErrorActionPreference = 'Stop'"));
+    }
+
+    /// Every current iPad and iPhone gets a mode of its own shape.
+    ///
+    /// Dusk on a phone or tablet is remote desktop more than it is gaming,
+    /// and a desktop that does not fill the panel is the whole feature
+    /// missing. Before these sizes were listed, an 11-inch iPad was offered
+    /// 2256x1504 — 3:2 against its 1.43 — and an iPhone 15 Pro was offered
+    /// 1920x1080, which is 16:9 against its 19.5:9.
+    ///
+    /// Checked as "same shape", not "exactly equal": a mode of the right
+    /// shape scales without bars, which is what matters.
+    #[test]
+    fn a_phone_or_tablet_is_offered_its_own_shape() {
+        let devices = [
+            ("iPhone 15/16 Pro", (2556, 1179)),
+            ("iPhone 15/16 Pro Max", (2796, 1290)),
+            ("iPhone 16 Pro", (2622, 1206)),
+            ("iPad Pro 11 (M2)", (2388, 1668)),
+            ("iPad Pro 11 (M4)", (2420, 1668)),
+            ("iPad Pro 13 (M4)", (2752, 2064)),
+            ("iPad Air 11", (2360, 1640)),
+            ("iPad mini 7", (2266, 1488)),
+        ];
+        for (name, want) in devices {
+            let got = best_mode(want, MODES).unwrap_or_else(|| panic!("{name}: nothing offered"));
+            let (a, b) = (
+                u64::from(got.0) * u64::from(want.1),
+                u64::from(got.1) * u64::from(want.0),
+            );
+            assert!(
+                a.abs_diff(b) * 100 <= a.max(b),
+                "{name}: {want:?} was offered {got:?}, which is a different shape"
+            );
+        }
+    }
+
+    /// The modes above are only reachable once the driver has reread its
+    /// list, which happens when its device restarts. An install that had the
+    /// setting on before these were added keeps the old list until it is
+    /// turned off and on again.
+    #[test]
+    fn the_listed_modes_are_what_the_driver_is_given() {
+        let xml = with_modes(None);
+        let listed = listed_modes(&xml);
+        for mode in MODES {
+            assert!(
+                listed.contains(mode),
+                "{mode:?} was not written to the driver"
+            );
+        }
     }
 }

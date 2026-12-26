@@ -198,11 +198,18 @@ final class MastheadView: UIView {
                         x: (x - r) * unit, y: (y - r) * unit,
                         width: r * 2 * unit, height: r * 2 * unit))
             }
-            let crescent = circle(30, 32, 23)
-            crescent.append(circle(40, 32, 20))
-            crescent.usesEvenOddFillRule = true
+            // Cut the bite out by clipping, as the SVG's mask does. Filling
+            // both circles even-odd also paints the part of the bite that
+            // lies outside the moon: a white sliver down the right.
+            let context = UIGraphicsGetCurrentContext()
+            context?.saveGState()
+            let outsideBite = UIBezierPath(rect: bounds)
+            outsideBite.append(circle(40, 32, 20))
+            outsideBite.usesEvenOddFillRule = true
+            outsideBite.addClip()
             UIColor(red: 0xdc / 255, green: 0xe3 / 255, blue: 0xee / 255, alpha: 1).setFill()
-            crescent.fill(with: .normal, alpha: 1)
+            circle(30, 32, 23).fill()
+            context?.restoreGState()
             MastheadView.accent.setFill()
             circle(40, 32, 10.5).fill()
         }

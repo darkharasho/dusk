@@ -21,3 +21,5 @@
 // Dusk's own glue.
 #import "DuskVideoSurface.h"
 #import "DuskAudioRenderer.h"
+// The vendored audio callbacks, declared only so `AppTests` can time them.
+#import "DuskAudioCallbacks.h"

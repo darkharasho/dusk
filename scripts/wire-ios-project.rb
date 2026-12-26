@@ -262,18 +262,78 @@ ui.build_configurations.each do |config|
   s['CODE_SIGN_IDENTITY'] = '-'
 end
 
+# ---- The unit test bundle, which is how the streaming client's own
+# callbacks are checked.
+#
+# A *unit* bundle rather than another UI one, and the difference is the
+# whole point: this one is loaded into the app, so it can call `ArInit` and
+# `DuskAudioRenderer` directly and time them. The question it exists to
+# answer — can opening the audio device hold up the input stream — cannot be
+# asked from outside the process.
+UNIT_TESTS = 'AppTests'
+unit = project.targets.find { |t| t.name == UNIT_TESTS }
+unless unit
+  unit = project.new_target(:unit_test_bundle, UNIT_TESTS, :ios, '17.0')
+  unit.add_dependency(target)
+  added << "#{UNIT_TESTS} target"
+end
+
+unit_group = project.main_group.find_subpath(UNIT_TESTS, true).tap { |g| g.set_source_tree('SOURCE_ROOT') }
+Dir[File.join(ROOT, "ios/App/#{UNIT_TESTS}/*.swift")].sort.each do |abs|
+  rel = "#{UNIT_TESTS}/#{File.basename(abs)}"
+  next if unit.source_build_phase.files_references.any? { |r| r&.path == rel }
+
+  unit.source_build_phase.add_file_reference(unit_group.new_reference(rel))
+  added << File.basename(abs)
+end
+
+prune_missing(unit) { |name| removed << name }
+
+unit.build_configurations.each do |config|
+  s = config.build_settings
+  s['SWIFT_VERSION'] = '5.0'
+  s['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
+  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.darkharasho.dusk.tests'
+  s['PRODUCT_NAME'] = '$(TARGET_NAME)'
+  s['GENERATE_INFOPLIST_FILE'] = 'YES'
+  s['CODE_SIGNING_ALLOWED'] = 'YES'
+  s['CODE_SIGN_IDENTITY'] = '-'
+  # Loaded into the app, which is what makes the C callable at all.
+  s['TEST_HOST'] = '$(BUILT_PRODUCTS_DIR)/App.app/App'
+  s['BUNDLE_LOADER'] = '$(TEST_HOST)'
+  # The same view of the streaming client the app has. Headers as well as
+  # the bridging header: `Limelight.h` is reached by name.
+  s['SWIFT_OBJC_BRIDGING_HEADER'] = '$(SRCROOT)/../Stream/Dusk-Bridging-Header.h'
+  s['HEADER_SEARCH_PATHS'] = [
+    '$(inherited)',
+    "$(SRCROOT)/../../#{COMMON}/src",
+    '$(SRCROOT)/../vendor/moonlight-ios',
+    '$(SRCROOT)/../Stream'
+  ]
+  s['CLANG_ENABLE_MODULES'] = 'YES'
+end
+
 # ---- A shared scheme: build the app, test with the bundle above.
 scheme_dir = File.join(PROJECT, 'xcshareddata', 'xcschemes')
 scheme_path = File.join(scheme_dir, 'App.xcscheme')
+# Rewritten rather than only created: a scheme written before a test bundle
+# existed does not list it, and `xcodebuild -only-testing:` then refuses the
+# target with a message about test plans that says nothing about why.
+scheme = File.exist?(scheme_path) ? Xcodeproj::XCScheme.new(scheme_path) : Xcodeproj::XCScheme.new
+listed = scheme.test_action.testables.map { |t| t.buildable_references.first&.target_name }
+[unit, ui].each do |bundle|
+  next if listed.include?(bundle.name)
+
+  scheme.add_test_target(bundle)
+  added << "#{bundle.name} in the scheme"
+end
 unless File.exist?(scheme_path)
-  scheme = Xcodeproj::XCScheme.new
   scheme.add_build_target(target)
-  scheme.add_test_target(ui)
   scheme.set_launch_target(target)
-  FileUtils.mkdir_p(scheme_dir)
-  scheme.save_as(PROJECT, 'App', true)
   added << 'App scheme'
 end
+FileUtils.mkdir_p(scheme_dir)
+scheme.save_as(PROJECT, 'App', true)
 
 project.save
 notes = []

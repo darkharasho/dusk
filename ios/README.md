@@ -84,6 +84,22 @@ xcodebuild -project App/App.xcodeproj -scheme App -configuration Release \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 ```
 
+### Timing the streaming client's own callbacks
+
+`AppTests` is a unit bundle loaded *into* the app, so it can call `ArInit`
+and `DuskAudioRenderer` directly and put a clock on them. It exists for one
+question — can opening the audio device hold up the input stream, which
+`LiStartConnection` starts after it — and that cannot be asked from
+outside the process.
+
+```sh
+xcodebuild -project App/App.xcodeproj -scheme App \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -only-testing:AppTests test
+```
+
+The measurements are printed, not just asserted: the numbers are the point.
+
 ### Looking at the stream without a host
 
 Every state the stream view can be in needs a paired machine on the same

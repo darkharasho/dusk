@@ -31,9 +31,22 @@ static int sBufferBytes;
 /// Which start this is, so one that was asked for and then stopped while it
 /// was still opening does not open a device nobody wants. Bumped by `stop`.
 static int sGeneration;
+/// Whether a device is open and playing, for the Details panel: "no sound"
+/// and "sound that has not started yet" look the same from outside.
+static BOOL sStarted;
 /// Guards everything above: `playSamples:` runs on moonlight-common-c's
 /// audio thread and the completion callback on AudioQueue's own.
 static NSLock *sLock;
+
+/// Where opening happens, off the caller's thread.
+///
+/// Serial and its own, rather than a global concurrent queue: two opens can
+/// never overlap, `stop` can wait for one by draining it, and nothing else
+/// queued on the system's pool can delay it.
+static dispatch_queue_t sOpenQueue;
+/// So `stop` can tell whether it is already *on* that queue, where waiting
+/// for it would deadlock.
+static const void *kOpenQueueKey = &kOpenQueueKey;
 
 static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBufferRef buffer)
 {
@@ -53,7 +66,27 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
 {
     if (self == [DuskAudioRenderer class]) {
         sLock = [[NSLock alloc] init];
+        sOpenQueue = dispatch_queue_create("com.darkharasho.dusk.audio-open",
+                                           DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_set_specific(sOpenQueue, kOpenQueueKey, (void *)kOpenQueueKey, NULL);
     }
+}
+
+/// Whether the start this block belongs to has been called off.
++ (BOOL)stale:(int)generation
+{
+    [sLock lock];
+    BOOL stale = generation != sGeneration;
+    [sLock unlock];
+    return stale;
+}
+
++ (BOOL)started
+{
+    [sLock lock];
+    BOOL started = sStarted;
+    [sLock unlock];
+    return started;
 }
 
 + (void)startWithSampleRate:(int)sampleRate
@@ -69,13 +102,25 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     // Off the connection's thread, for the reason in the header: the input
     // stream is started after this one, and anything slow here is a session
     // with a picture and no input.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    //
+    // Checked for staleness between each step, so a `stop` that arrives
+    // mid-open is waited on for one call rather than for all of them.
+    dispatch_async(sOpenQueue, ^{
+        if ([self stale:mine]) {
+            return;
+        }
         // Mixing rather than ducking: a stream should not silence somebody's
         // music by starting. Both of these cross to another process.
         [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback
                                          withOptions:AVAudioSessionCategoryOptionMixWithOthers
                                                error:nil];
+        if ([self stale:mine]) {
+            return;
+        }
         [[AVAudioSession sharedInstance] setActive:YES error:nil];
+        if ([self stale:mine]) {
+            return;
+        }
         [self open:mine
             sampleRate:sampleRate
               channels:channels
@@ -127,6 +172,7 @@ samplesPerFrame:(int)samplesPerFrame
     sNextBuffer = 0;
 
     status = AudioQueueStart(sQueue, NULL);
+    sStarted = (status == noErr);
     [sLock unlock];
     if (status != noErr) {
         [self stop];
@@ -152,8 +198,11 @@ samplesPerFrame:(int)samplesPerFrame
 + (void)stop
 {
     [sLock lock];
-    // Any open still in flight belongs to a session that is over.
+    // Any open still in flight belongs to a session that is over. Bumped
+    // *first*, so a block that has not reached its next checkpoint gives up
+    // at it rather than opening a device nobody wants.
     sGeneration++;
+    sStarted = NO;
     AudioQueueRef queue = sQueue;
     sQueue = NULL;
     for (int i = 0; i < kBufferCount; i++) {
@@ -167,6 +216,20 @@ samplesPerFrame:(int)samplesPerFrame
         // not keep playing the last 100 ms of a desktop that is gone.
         AudioQueueStop(queue, true);
         AudioQueueDispose(queue, true);
+    }
+
+    // And wait for the opening to notice. Without this, `ArCleanup` can
+    // return while a `setActive:` is still in flight and the next session's
+    // open races it on the same statics.
+    //
+    // The wait is bounded by one AVAudioSession call, because of the
+    // staleness checks between them — and the lock is *not* held across it,
+    // so the block it is waiting for can take the lock freely. Skipped when
+    // this is already the open queue, where waiting for itself is a
+    // deadlock; nothing on that queue calls `stop`, and the check is here
+    // so that stays true by construction rather than by memory.
+    if (dispatch_get_specific(kOpenQueueKey) == NULL) {
+        dispatch_sync(sOpenQueue, ^{});
     }
 }
 

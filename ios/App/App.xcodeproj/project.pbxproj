@@ -57,8 +57,10 @@
 		828CF68640BBE269A77748EE /* Dusk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A6355C16F0B4875481A8A9 /* Dusk.swift */; };
 		83F223838FCB7DA3BAC621C0 /* HostScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1386FA5600EDF1E4439D6D /* HostScreen.swift */; };
 		843609D3276E0BEE047C66B7 /* SessionGrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F360746DC1CBA691224AC52 /* SessionGrace.swift */; };
+		843EA0F6818D03572845601C /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 77273DE5AC97DF82BCF2F30F /* Foundation.framework */; };
 		869A9B0FB7393DA05BA4C077 /* DuskAudioRenderer.m in Sources */ = {isa = PBXBuildFile; fileRef = BFAB84F44C01EDAD0C88542D /* DuskAudioRenderer.m */; };
 		8EDE0FEA569A9F4D4FE09F7F /* compress.c in Sources */ = {isa = PBXBuildFile; fileRef = A31F0BAAF43308E4BA724398 /* compress.c */; };
+		8FFEFB1DCE20311790C5A1E9 /* AudioStartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3A2581592FD76055561364 /* AudioStartTests.swift */; };
 		90A9B1C144152DA2E08557C8 /* RtpAudioQueue.c in Sources */ = {isa = PBXBuildFile; fileRef = 13EBA0CAEB97919EBBE4EF69 /* RtpAudioQueue.c */; };
 		93E744F14D8799A713ADCE1C /* SimpleStun.c in Sources */ = {isa = PBXBuildFile; fileRef = CCCD93F3FC39ADEA66FACCE8 /* SimpleStun.c */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
@@ -76,6 +78,7 @@
 		CA19DA1B02C66607764E603F /* VideoDepacketizer.c in Sources */ = {isa = PBXBuildFile; fileRef = 91D65E03B5AD1665DD99B767 /* VideoDepacketizer.c */; };
 		CDB9F3844FFC46D89074BF76 /* InputStream.c in Sources */ = {isa = PBXBuildFile; fileRef = 44312B7B5FCB7889E5F3B01E /* InputStream.c */; };
 		D78C2EB4F2CBAF1DA214BC17 /* StreamVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F80C2CFA152B869631654E /* StreamVideoView.swift */; };
+		D85BDD893EEB61D94BA24457 /* InputGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62F308A8041292C96BBEB784 /* InputGateTests.swift */; };
 		DEAEF26972258CA857CEF160 /* protocol.c in Sources */ = {isa = PBXBuildFile; fileRef = 9CBE5AD65EBC23CAA0740FF7 /* protocol.c */; };
 		E02F53986A0C43C7993192E0 /* DuskPluginStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD707F2BB67A966A1FBB6C3D /* DuskPluginStream.swift */; };
 		E2A2E92D7627F4BAF814AF4E /* StreamSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DCDFF0C5DC40107BEAB6190 /* StreamSession.swift */; };
@@ -103,6 +106,13 @@
 			remoteGlobalIDString = 504EC3031FED79650016851F;
 			remoteInfo = App;
 		};
+		F8F8933E6241C04D8FCEB72E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = App;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -113,7 +123,9 @@
 		128F8273CFA637915A2DA51A /* PlatformCrypto.c */ = {isa = PBXFileReference; includeInIndex = 1; name = PlatformCrypto.c; path = "../vendor/moonlight-common-c/src/PlatformCrypto.c"; sourceTree = "<group>"; };
 		13EBA0CAEB97919EBBE4EF69 /* RtpAudioQueue.c */ = {isa = PBXFileReference; includeInIndex = 1; name = RtpAudioQueue.c; path = "../vendor/moonlight-common-c/src/RtpAudioQueue.c"; sourceTree = "<group>"; };
 		1AC3B48E6B68A1B6307FCA06 /* StreamPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamPreview.swift; sourceTree = "<group>"; };
+		1B3A2581592FD76055561364 /* AudioStartTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AudioStartTests.swift; path = AppTests/AudioStartTests.swift; sourceTree = "<group>"; };
 		1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DuskPlugin.swift; sourceTree = "<group>"; };
+		1FAF3E46B00DF113453C77EB /* AppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		22C9CA4B9EDCF63E0FD7D789 /* peer.c */ = {isa = PBXFileReference; includeInIndex = 1; name = peer.c; path = "../vendor/moonlight-common-c/enet/peer.c"; sourceTree = "<group>"; };
 		2548E306CE5BE33F26C65E23 /* HostBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostBrowser.swift; path = ../DuskKit/Sources/DuskKit/HostBrowser.swift; sourceTree = "<group>"; };
 		268CA787281EE401E3FA02A5 /* LinkedBlockingQueue.c */ = {isa = PBXFileReference; includeInIndex = 1; name = LinkedBlockingQueue.c; path = "../vendor/moonlight-common-c/src/LinkedBlockingQueue.c"; sourceTree = "<group>"; };
@@ -144,6 +156,7 @@
 		5C225926A191DA509B8671AE /* VideoFormats.c */ = {isa = PBXFileReference; includeInIndex = 1; name = VideoFormats.c; path = "../vendor/moonlight-common-c/src/VideoFormats.c"; sourceTree = "<group>"; };
 		5D844937997E3EBF50F44836 /* SdpGenerator.c */ = {isa = PBXFileReference; includeInIndex = 1; name = SdpGenerator.c; path = "../vendor/moonlight-common-c/src/SdpGenerator.c"; sourceTree = "<group>"; };
 		5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamInputUITests.swift; path = AppUITests/StreamInputUITests.swift; sourceTree = "<group>"; };
+		62F308A8041292C96BBEB784 /* InputGateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = InputGateTests.swift; path = AppTests/InputGateTests.swift; sourceTree = "<group>"; };
 		630BEEFD1730C64E0CE60D34 /* RtpVideoQueue.c */ = {isa = PBXFileReference; includeInIndex = 1; name = RtpVideoQueue.c; path = "../vendor/moonlight-common-c/src/RtpVideoQueue.c"; sourceTree = "<group>"; };
 		6D267EC489F00036E28B002E /* DuskFFI.xcframework */ = {isa = PBXFileReference; explicitFileType = wrapper.xcframework; includeInIndex = 1; name = DuskFFI.xcframework; path = "../../src-tauri/ffi/build/DuskFFI.xcframework"; sourceTree = "<group>"; };
 		71A7079703EA0CCA35852543 /* StreamWakingUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamWakingUITests.swift; path = AppUITests/StreamWakingUITests.swift; sourceTree = "<group>"; };
@@ -198,6 +211,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		2CB2360C50C1E4D0EF5C88B0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				843EA0F6818D03572845601C /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3011FED79650016851F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -285,6 +306,7 @@
 				F121E1E6E6890C39360A7731 /* Frameworks */,
 				14538DE0B8B161B40B395209 /* AppUITests */,
 				41F3B4262CC7095A1CE8B495 /* Stream */,
+				7D05E4EEEDCAA4EF869C2857 /* AppTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -293,6 +315,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				421B905CD6BD4DD7832BF860 /* AppUITests.xctest */,
+				1FAF3E46B00DF113453C77EB /* AppTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -325,6 +348,15 @@
 			);
 			path = App;
 			sourceTree = "<group>";
+		};
+		7D05E4EEEDCAA4EF869C2857 /* AppTests */ = {
+			isa = PBXGroup;
+			children = (
+				1B3A2581592FD76055561364 /* AudioStartTests.swift */,
+				62F308A8041292C96BBEB784 /* InputGateTests.swift */,
+			);
+			name = AppTests;
+			sourceTree = SOURCE_ROOT;
 		};
 		A4923D5341B30918594752FB /* DuskKit */ = {
 			isa = PBXGroup;
@@ -390,6 +422,24 @@
 			productReference = 421B905CD6BD4DD7832BF860 /* AppUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		125BCE50C1C39C479816E1D1 /* AppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B69EEA28C530488BF542FA56 /* Build configuration list for PBXNativeTarget "AppTests" */;
+			buildPhases = (
+				221CAF126128B3F7B25D9C4C /* Sources */,
+				2CB2360C50C1E4D0EF5C88B0 /* Frameworks */,
+				40D55D5F90767E212201D138 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9C4FBF6A2B1A0A7592791CC7 /* PBXTargetDependency */,
+			);
+			name = AppTests;
+			productName = AppTests;
+			productReference = 1FAF3E46B00DF113453C77EB /* AppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		504EC3031FED79650016851F /* App */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
@@ -444,11 +494,19 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				11AD3008E76B072C3ED83941 /* AppUITests */,
+				125BCE50C1C39C479816E1D1 /* AppTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		40D55D5F90767E212201D138 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4E31AFD62236F071FDA0DAAF /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -479,6 +537,15 @@
 				B010088F3EF99EE8EF8E53F8 /* PullToRefreshUITests.swift in Sources */,
 				B82CEB598A84D8FB94A83F67 /* StreamInputUITests.swift in Sources */,
 				4EB731060997454B7DE5A9BC /* StreamWakingUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		221CAF126128B3F7B25D9C4C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8FFEFB1DCE20311790C5A1E9 /* AudioStartTests.swift in Sources */,
+				D85BDD893EEB61D94BA24457 /* InputGateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -571,6 +638,12 @@
 			name = App;
 			target = 504EC3031FED79650016851F /* App */;
 			targetProxy = EAC62AB7757E38C7B62638FA /* PBXContainerItemProxy */;
+		};
+		9C4FBF6A2B1A0A7592791CC7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = App;
+			target = 504EC3031FED79650016851F /* App */;
+			targetProxy = F8F8933E6241C04D8FCEB72E /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -837,6 +910,57 @@
 			};
 			name = Release;
 		};
+		B4694EA172FC0A8278727B80 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../ios/vendor/moonlight-common-c/src",
+					"$(SRCROOT)/../vendor/moonlight-ios",
+					"$(SRCROOT)/../Stream",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.darkharasho.dusk.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Stream/Dusk-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/App.app/App";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		BDDA1FDE67EAE6CC316D3F2E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../ios/vendor/moonlight-common-c/src",
+					"$(SRCROOT)/../vendor/moonlight-ios",
+					"$(SRCROOT)/../Stream",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.darkharasho.dusk.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Stream/Dusk-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/App.app/App";
+			};
+			name = Debug;
+		};
 		F376BD223C52352A12C4556A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -871,6 +995,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B69EEA28C530488BF542FA56 /* Build configuration list for PBXNativeTarget "AppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B4694EA172FC0A8278727B80 /* Release */,
+				BDDA1FDE67EAE6CC316D3F2E /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

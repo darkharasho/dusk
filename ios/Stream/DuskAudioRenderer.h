@@ -58,4 +58,11 @@
 /// rather than run seconds ahead of the picture.
 + (int)queuedFrames;
 
+/// Whether a device is open and playing.
+///
+/// For the Details panel. From outside, a session with no sound and one
+/// whose sound has not started yet look identical — and the second is the
+/// shape of the bug this whole arrangement is about.
++ (BOOL)started;
+
 @end

@@ -29,6 +29,12 @@ export function MachineCard({ machine, onPair }: { machine: Machine; onPair: () 
 
       <p className="dusk-card__address">{machine.address}</p>
       {reachability.kind === "offline" && reachability.why && <p>{reachability.why}</p>}
+      {/* Why it has not paired itself, quietly and in the host's own words.
+          Without it the only symptom is a PIN turning up, and the reason
+          lives in a log nobody holding a phone can read. */}
+      {machine.problem && online && machine.pairing !== "paired" && (
+        <p className="axi-ink-faint dusk-card__problem">{machine.problem}</p>
+      )}
 
       {/* No button while a pairing with no PIN is under way: offering one
           would invite someone to start a second, with a PIN, over the top of

@@ -110,8 +110,24 @@ export function App() {
   /**
    * Pairing shows the PIN first and calls `pair` second, because the call
    * does not return until someone has typed it on the host.
+   *
+   * One of your own machines gets the quiet way first: it is what the grid
+   * is trying on its own anyway, and its next attempt may be minutes off.
+   * Only when that will not have it is anyone shown a PIN.
    */
   const beginPairing = useCallback(async (machine: Machine) => {
+    if (machine.mine) {
+      setPairing({ machine, pin: "", state: "trying" });
+      try {
+        const { paired } = await Dusk.pairQuietly({ address: machine.address });
+        if (paired) {
+          setPairing((p) => (p ? { ...p, state: "done" } : null));
+          return;
+        }
+      } catch {
+        // Fall through to the PIN, which is the whole point of having one.
+      }
+    }
     const { pin } = await Dusk.generatePin();
     setPairing({ machine, pin, state: "waiting" });
     try {
@@ -136,6 +152,14 @@ export function App() {
   const others = machines.filter((m) => !m.mine);
   const grouped = mine.length > 0;
   const listed = grouped ? mine : machines;
+
+  // The shell owns the pull, and only the page knows when it makes sense:
+  // Settings is not a list of anything to refresh, and a pull under an open
+  // sheet drags the page about behind it.
+  useEffect(() => {
+    const pullable = tab === "machines" && !adding && !pairing;
+    void Dusk.setPullToRefresh({ enabled: pullable }).catch(() => {});
+  }, [tab, adding, pairing]);
 
   function openSettings(next: SettingsSection) {
     setSection(next);

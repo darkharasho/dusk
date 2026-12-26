@@ -5,7 +5,9 @@ import type { Machine } from "./dusk";
 export interface Pairing {
   machine: Machine;
   pin: string;
-  state: "waiting" | "done" | "wrongPin" | "failed";
+  /** `trying` is the quiet way, which one of your own machines gets first
+   *  and which shows no PIN because there is nothing for anyone to type. */
+  state: "trying" | "waiting" | "done" | "wrongPin" | "failed";
   why?: string;
 }
 
@@ -31,6 +33,12 @@ export function PairSheet({ pairing, onClose }: { pairing: Pairing; onClose: () 
       </div>
 
       <div className="axi-modal__body axi-stack" aria-live="polite">
+        {state === "trying" && (
+          <span className="axi-row dusk-looking">
+            <span className="axi-spinner" />
+            Pairing with {machine.name}
+          </span>
+        )}
         {state === "waiting" && (
           <>
             <p>Type this PIN on {machine.name}.</p>
@@ -61,7 +69,7 @@ export function PairSheet({ pairing, onClose }: { pairing: Pairing; onClose: () 
           className={`axi-btn${state === "done" ? " axi-btn--primary" : " axi-btn--ghost"}`}
           onClick={onClose}
         >
-          {state === "waiting" ? "Cancel" : "Close"}
+          {state === "waiting" || state === "trying" ? "Cancel" : "Close"}
         </button>
       </div>
     </dialog>

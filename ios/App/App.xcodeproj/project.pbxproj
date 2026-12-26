@@ -25,6 +25,7 @@
 		83F223838FCB7DA3BAC621C0 /* HostScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1386FA5600EDF1E4439D6D /* HostScreen.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		AE980F64551E66BECEF57BE6 /* DuskPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */; };
+		AF391FE58D2D4D62F254591B /* PullToRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 272B5ED7D8C48B575A16C90A /* PullToRefresh.swift */; };
 		BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978BD91F0235601CA76A9265 /* AccountStore.swift */; };
 		C59E7F7ABC1B59BB7D13852D /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34613EEEE2C593393966D8E0 /* Pairing.swift */; };
 		C7855446B7B5CDED606094D2 /* HostBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2548E306CE5BE33F26C65E23 /* HostBrowser.swift */; };
@@ -34,6 +35,7 @@
 /* Begin PBXFileReference section */
 		1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DuskPlugin.swift; sourceTree = "<group>"; };
 		2548E306CE5BE33F26C65E23 /* HostBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostBrowser.swift; path = ../DuskKit/Sources/DuskKit/HostBrowser.swift; sourceTree = "<group>"; };
+		272B5ED7D8C48B575A16C90A /* PullToRefresh.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PullToRefresh.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		34613EEEE2C593393966D8E0 /* Pairing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Pairing.swift; path = ../DuskKit/Sources/DuskKit/Pairing.swift; sourceTree = "<group>"; };
 		36992E8F8FFA004616044977 /* HostRegistry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostRegistry.swift; path = ../DuskKit/Sources/DuskKit/HostRegistry.swift; sourceTree = "<group>"; };
@@ -104,6 +106,7 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				1BAA6AE02CC383902D9BA57B /* DuskPlugin.swift */,
 				3DD317D0EC3C76D7DE556653 /* MainViewController.swift */,
+				272B5ED7D8C48B575A16C90A /* PullToRefresh.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -228,6 +231,7 @@
 				FAC19CF8AC7443C675F037C2 /* Account.swift in Sources */,
 				1BC49F5D606C043AD95C0AB9 /* AccountService.swift in Sources */,
 				BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */,
+				AF391FE58D2D4D62F254591B /* PullToRefresh.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

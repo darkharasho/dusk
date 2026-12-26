@@ -37,6 +37,9 @@ export interface Machine {
   mine: boolean;
   /** A pairing with no PIN is under way. Quiet: nobody has to do anything. */
   isPairing: boolean;
+  /** Why the last quiet pairing did not work, in plain words. Shown on the
+   *  card so a failure can be read off a screenshot. */
+  problem: string | null;
 }
 
 /** One machine on the account, as Settings lists them. */
@@ -120,6 +123,26 @@ export interface DuskPlugin {
 
   /** A fresh four-digit PIN, zero-padded. */
   generatePin(): Promise<{ pin: string }>;
+
+  /**
+   * Try the automatic way with one of your own machines, now.
+   *
+   * What Pair calls first on a card that is yours: the quiet path deserves
+   * one honest try before anyone is shown a PIN. `paired` false means the
+   * PIN is the way in after all.
+   */
+  pairQuietly(options: { address: string }): Promise<{ paired: boolean }>;
+
+  /** Everything a refresh does, resolving when the sweep really ends. */
+  refresh(): Promise<void>;
+
+  /**
+   * Whether the grid can be pulled down to refresh.
+   *
+   * Off on Settings, which is not a list of anything to refresh, and off
+   * while a sheet is open, where a pull would drag the page behind it.
+   */
+  setPullToRefresh(options: { enabled: boolean }): Promise<void>;
 
   /**
    * Everything the Account screen shows.

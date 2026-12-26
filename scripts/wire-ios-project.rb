@@ -69,7 +69,10 @@ stale.each do |f|
   target.source_build_phase.remove_file_reference(f)
   f.remove_from_project
 end
-%w[DuskPlugin.swift MainViewController.swift].each do |name|
+# Every Swift file in the app's own directory, so adding one is a matter of
+# writing it rather than of remembering to come back here.
+app_sources = Dir[File.join(ROOT, 'ios/App/App/*.swift')].map { |f| File.basename(f) }.sort
+app_sources.each do |name|
   next if target.source_build_phase.files_references.any? { |r| r&.path == name }
 
   ref = app_group.new_reference(name)

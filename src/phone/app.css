@@ -255,3 +255,11 @@ body {
 .dusk-section + .dusk-section {
   margin-top: 28px;
 }
+
+/* Why a machine of yours has not paired itself, said quietly under its
+   address. Small, dim, and wrapped: it is a sentence from the host, not a
+   label. */
+.dusk-card__problem {
+  font: var(--axi-t-small);
+  line-height: 1.35;
+}

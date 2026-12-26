@@ -30,6 +30,9 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "addManual", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "generatePin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pair", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pairQuietly", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "refresh", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPullToRefresh", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "accountState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelSignIn", returnType: CAPPluginReturnPromise),
@@ -113,7 +116,9 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             call.resolve([
-                "machines": registry.machines.map(Self.encode),
+                // `visible`, not everything known: an address a machine
+                // published that cannot be reached from here is not a card.
+                "machines": registry.visible.map(Self.encode),
                 "searching": registry.isSearching,
             ])
         }
@@ -150,13 +155,20 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Pairing needs an address, a four-digit PIN, and an identity.")
             return
         }
+        let dusk = dusk
         Task {
             do {
-                let paired = try await dusk.pair(
-                    with: Dusk.HostPorts(address: address),
-                    pin: pin,
-                    as: identity,
-                    deviceName: UIDeviceName.current)
+                // Detached, because this blocks until the PIN is typed on
+                // the host — up to two minutes — and the threads worth
+                // keeping free are the main one and the pool the grid's own
+                // sweep runs on.
+                let paired = try await Task.detached(priority: .userInitiated) {
+                    try dusk.pair(
+                        with: Dusk.HostPorts(address: address),
+                        pin: pin,
+                        as: identity,
+                        deviceName: UIDeviceName.current)
+                }.value
 
                 // Ask the host who it is before recording anything: the list
                 // is keyed on Sunshine's id, and an entry filed under an
@@ -172,6 +184,63 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             } catch {
                 call.reject(describe(error), code(for: error))
             }
+        }
+    }
+
+    /// Try the automatic way with one of your own machines, now.
+    ///
+    /// What the Pair button calls first on a card that is yours: the quiet
+    /// path deserves an honest try before anyone is shown a PIN, and the
+    /// grid's own timer may be minutes from the next one. `paired` false
+    /// means the PIN is the way in after all.
+    @objc func pairQuietly(_ call: CAPPluginCall) {
+        guard let address = call.getString("address") else {
+            call.reject("Pairing needs an address.")
+            return
+        }
+        Task { @MainActor in
+            guard let registry, let machine = registry.visible.first(where: {
+                $0.address == address
+            }) else {
+                call.resolve(["paired": false])
+                return
+            }
+            call.resolve(["paired": await registry.pairNow(machine)])
+        }
+    }
+
+    /// Everything a pull to refresh should do, ending when it really ends.
+    ///
+    /// The page does not drive the spinner: the control does, and it stops
+    /// when this returns. So this must not return early — see
+    /// `HostRegistry.refreshNow`.
+    @MainActor
+    func refreshFromPull() async {
+        await registry?.refreshNow()
+        // The page polls the grid every two seconds anyway, but a refresh
+        // that leaves the old account state on the Settings screen for two
+        // more seconds is a refresh that looks like it did nothing.
+        notifyListeners("duskRefreshed", data: [:])
+    }
+
+    /// The same, for the page — a Refresh button, or a test.
+    @objc func refresh(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            await refreshFromPull()
+            call.resolve()
+        }
+    }
+
+    /// Whether the grid can be pulled down at all.
+    ///
+    /// Off on Settings, which is not a list of anything to refresh, and off
+    /// while a sheet is open, where a pull would drag the page behind it.
+    /// The page knows which of those it is showing; the shell does not.
+    @objc func setPullToRefresh(_ call: CAPPluginCall) {
+        let enabled = call.getBool("enabled") ?? false
+        Task { @MainActor in
+            (bridge?.viewController as? MainViewController)?.pullToRefresh?.enabled = enabled
+            call.resolve()
         }
     }
 
@@ -316,6 +385,7 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             "machineId": machine.machineID as Any,
             "mine": machine.mine,
             "isPairing": machine.isPairing,
+            "problem": machine.problem as Any,
         ]
     }
 

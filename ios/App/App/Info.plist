@@ -32,6 +32,11 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dusk looks for your computers on the local network.</string>
+	<!-- A trackpad or mouse on an iPad arrives as a pointer with a position,
+	     rather than being translated into taps. Without this the stream sees
+	     a click as a finger and hears nothing at all on hover. -->
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

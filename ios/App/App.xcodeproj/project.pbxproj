@@ -63,6 +63,7 @@
 		AF391FE58D2D4D62F254591B /* PullToRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 272B5ED7D8C48B575A16C90A /* PullToRefresh.swift */; };
 		B010088F3EF99EE8EF8E53F8 /* PullToRefreshUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 983AD4B7659F7A58A4923305 /* PullToRefreshUITests.swift */; };
 		B1434312B29D0996889691F6 /* peer.c in Sources */ = {isa = PBXBuildFile; fileRef = 22C9CA4B9EDCF63E0FD7D789 /* peer.c */; };
+		B82CEB598A84D8FB94A83F67 /* StreamInputUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */; };
 		BE5266FB50B52907E7CD0227 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978BD91F0235601CA76A9265 /* AccountStore.swift */; };
 		C59E7F7ABC1B59BB7D13852D /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34613EEEE2C593393966D8E0 /* Pairing.swift */; };
 		C7855446B7B5CDED606094D2 /* HostBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2548E306CE5BE33F26C65E23 /* HostBrowser.swift */; };
@@ -133,6 +134,7 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		5C225926A191DA509B8671AE /* VideoFormats.c */ = {isa = PBXFileReference; includeInIndex = 1; name = VideoFormats.c; path = "../vendor/moonlight-common-c/src/VideoFormats.c"; sourceTree = "<group>"; };
 		5D844937997E3EBF50F44836 /* SdpGenerator.c */ = {isa = PBXFileReference; includeInIndex = 1; name = SdpGenerator.c; path = "../vendor/moonlight-common-c/src/SdpGenerator.c"; sourceTree = "<group>"; };
+		5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StreamInputUITests.swift; path = AppUITests/StreamInputUITests.swift; sourceTree = "<group>"; };
 		630BEEFD1730C64E0CE60D34 /* RtpVideoQueue.c */ = {isa = PBXFileReference; includeInIndex = 1; name = RtpVideoQueue.c; path = "../vendor/moonlight-common-c/src/RtpVideoQueue.c"; sourceTree = "<group>"; };
 		6D267EC489F00036E28B002E /* DuskFFI.xcframework */ = {isa = PBXFileReference; explicitFileType = wrapper.xcframework; includeInIndex = 1; name = DuskFFI.xcframework; path = "../../src-tauri/ffi/build/DuskFFI.xcframework"; sourceTree = "<group>"; };
 		74652D6234234E53AA1CEFB8 /* PlatformSockets.c */ = {isa = PBXFileReference; includeInIndex = 1; name = PlatformSockets.c; path = "../vendor/moonlight-common-c/src/PlatformSockets.c"; sourceTree = "<group>"; };
@@ -208,6 +210,7 @@
 			isa = PBXGroup;
 			children = (
 				983AD4B7659F7A58A4923305 /* PullToRefreshUITests.swift */,
+				5FC5C736F44AC81D7DAC4D57 /* StreamInputUITests.swift */,
 			);
 			name = AppUITests;
 			sourceTree = SOURCE_ROOT;
@@ -456,6 +459,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B010088F3EF99EE8EF8E53F8 /* PullToRefreshUITests.swift in Sources */,
+				B82CEB598A84D8FB94A83F67 /* StreamInputUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

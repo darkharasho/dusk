@@ -95,6 +95,27 @@ final class StreamVideoView: UIView, DuskVideoSurface {
         // while it is doing so.
         pinch.delegate = self
         addGestureRecognizer(pinch)
+
+        // An iPad's trackpad or mouse, which a finger's rules do not fit.
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered))
+        hover.delegate = self
+        addGestureRecognizer(hover)
+
+        // Two fingers on a trackpad, or a wheel. A pan recognizer that takes
+        // *no* touches at all — `maximumNumberOfTouches` of zero — and only
+        // scroll events, so it cannot become a second reading of a finger
+        // that ``Trackpad`` is already tracking.
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled))
+        scroll.allowedScrollTypesMask = .all
+        scroll.maximumNumberOfTouches = 0
+        scroll.cancelsTouchesInView = false
+        scroll.delegate = self
+        addGestureRecognizer(scroll)
+
+        // No pointer of this device's own over the picture: the host draws
+        // one in it, and two pointers a few pixels apart is worse than
+        // either on its own.
+        addInteraction(UIPointerInteraction(delegate: self))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -232,9 +253,13 @@ final class StreamVideoView: UIView, DuskVideoSurface {
     /// hands over: that set is only the fingers that *changed*, and a
     /// two-finger scroll where one finger holds still would read as one
     /// finger moving.
+    /// Indirect pointer touches are left out: a click is not a tap, and
+    /// putting one through ``Trackpad`` would make a held button depend on
+    /// the 650 ms hold and a click depend on not having travelled 5 points.
     private func points(_ event: UIEvent?) -> [Trackpad.Point] {
         (event?.allTouches ?? [])
             .filter { $0.phase != .ended && $0.phase != .cancelled }
+            .filter { $0.type != .indirectPointer }
             .map {
                 let p = $0.location(in: self)
                 return Trackpad.Point(x: Double(p.x), y: Double(p.y))
@@ -242,6 +267,7 @@ final class StreamVideoView: UIView, DuskVideoSurface {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if handlePointer(touches, event) { return }
         let all = points(event)
         send(pad.began(all))
         holdTimer?.invalidate()
@@ -255,20 +281,147 @@ final class StreamVideoView: UIView, DuskVideoSurface {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if handlePointer(touches, event) { return }
         send(pad.moved(points(event)))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if handlePointer(touches, event) { return }
         holdTimer?.invalidate()
         holdTimer = nil
         send(pad.ended(remaining: points(event)))
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if handlePointer(touches, event) { return }
         holdTimer?.invalidate()
         holdTimer = nil
         send(pad.cancelled())
     }
+
+    // ------------------------------------------------- an indirect pointer
+
+    /// Which buttons this device is holding down on the host.
+    ///
+    /// Kept because they have to be let go of: a session that ends with a
+    /// button down leaves somebody's desktop mid-drag, and a pointer's
+    /// button is not released by anything ``Trackpad`` knows about.
+    private var heldButtons: Set<PointerInput.Button> = []
+
+    /// A trackpad or a mouse, which is not a finger.
+    ///
+    /// Three things are different and all three follow from the pointer
+    /// having a position on the glass:
+    ///
+    /// - It sends an **absolute** position, so the host's own pointer is
+    ///   under this device's. A relative move would make the two drift apart
+    ///   the moment either hit an edge.
+    /// - A button goes down and up **when it does**, with no 650 ms hold and
+    ///   no 5-point slop. That is what makes click-and-drag work: a
+    ///   click-drag that waited for a hold would select nothing.
+    /// - It never goes near ``Trackpad``, whose whole subject is deciding
+    ///   what a finger *meant*.
+    ///
+    /// Returns whether it took the event, so a finger arriving in the same
+    /// callback still reaches the trackpad.
+    @discardableResult
+    private func handlePointer(_ touches: Set<UITouch>, _ event: UIEvent?) -> Bool {
+        let indirect = touches.filter { $0.type == .indirectPointer }
+        guard !indirect.isEmpty else { return false }
+
+        var events: [PointerInput] = []
+        if let touch = indirect.first {
+            events.append(contentsOf: moveTo(touch.location(in: self)))
+        }
+        // A pointer with nothing left down has nothing held: a button
+        // released while another is still down shows up in the mask, and
+        // the last one up shows up as the touch ending.
+        let stillDown = (event?.allTouches ?? touches).contains {
+            $0.type == .indirectPointer && $0.phase != .ended && $0.phase != .cancelled
+        }
+        events.append(contentsOf: hold(stillDown ? buttons(of: event) : []))
+        send(events)
+        return indirect.count == touches.count
+    }
+
+    /// The pointer moved without any button down.
+    @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed:
+            send(moveTo(recognizer.location(in: self)))
+        default:
+            break
+        }
+    }
+
+    /// Where a point on the glass is in the picture.
+    ///
+    /// In this view's own coordinates, which is what makes it right while
+    /// pinch-zoomed with nothing extra: the zoom is a `transform` on the
+    /// view, and both `UITouch.location(in:)` and a recognizer's go back
+    /// through it, so what arrives here is already in the space ``picture``
+    /// is measured in.
+    private func moveTo(_ point: CGPoint) -> [PointerInput] {
+        let rect = PictureRect(
+            x: Double(picture.minX), y: Double(picture.minY),
+            width: Double(picture.width), height: Double(picture.height))
+        return rect.position(of: Trackpad.Point(x: Double(point.x), y: Double(point.y)))
+            .map { [$0] } ?? []
+    }
+
+    /// Which buttons an event says are down.
+    private func buttons(of event: UIEvent?) -> Set<PointerInput.Button> {
+        guard let mask = event?.buttonMask else { return [] }
+        var down: Set<PointerInput.Button> = []
+        if mask.contains(.primary) { down.insert(.left) }
+        if mask.contains(.secondary) { down.insert(.right) }
+        // Middle is a wheel click: paste on X11, close-tab in a browser.
+        if mask.contains(.button(3)) { down.insert(.middle) }
+        return down
+    }
+
+    /// Press and release whatever changed between what is held and what
+    /// should be.
+    private func hold(_ wanted: Set<PointerInput.Button>) -> [PointerInput] {
+        guard wanted != heldButtons else { return [] }
+        let events =
+            heldButtons.subtracting(wanted).map { PointerInput.release($0) }
+            + wanted.subtracting(heldButtons).map { PointerInput.press($0) }
+        heldButtons = wanted
+        return events
+    }
+
+    /// Two fingers on a trackpad, or a wheel.
+    @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            scrollSent = .zero
+        case .changed:
+            let travel = recognizer.translation(in: self)
+            var events: [PointerInput] = []
+            // Ten units per point, as the finger path uses, and the anchor
+            // only advances on an axis that sent something: a slow scroll is
+            // a fraction of a unit per callback, and discarding each of them
+            // means nothing ever scrolls.
+            let vertical = Int16(clamping: Int((travel.y - scrollSent.y) * 10))
+            if vertical != 0 {
+                events.append(.scroll(amount: vertical))
+                scrollSent.y = travel.y
+            }
+            let horizontal = Int16(clamping: Int((travel.x - scrollSent.x) * 10))
+            if horizontal != 0 {
+                events.append(.scrollHorizontally(amount: horizontal))
+                scrollSent.x = travel.x
+            }
+            send(events)
+        default:
+            scrollSent = .zero
+        }
+    }
+
+    /// How far the current scroll has been reported, so each callback sends
+    /// only what is new.
+    private var scrollSent: CGPoint = .zero
 
     private func send(_ events: [PointerInput]) {
         guard !events.isEmpty else { return }
@@ -312,7 +465,11 @@ final class StreamVideoView: UIView, DuskVideoSurface {
     func releaseEverything() {
         holdTimer?.invalidate()
         holdTimer = nil
-        send(pad.cancelled())
+        // A pointer's buttons as well as the trackpad's drag: the app being
+        // put away, a phone call, or leaving the screen all arrive here, and
+        // a mouse button held through any of them stays down on the host
+        // with nothing left to lift it.
+        send(hold([]) + pad.cancelled())
     }
 
     // ---------------------------------------------------------------- zoom
@@ -353,5 +510,20 @@ extension StreamVideoView: UIGestureRecognizerDelegate {
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool {
         true
+    }
+}
+
+extension StreamVideoView: UIPointerInteractionDelegate {
+    /// No pointer over the picture.
+    ///
+    /// The host draws its own, in the picture, and this device's would sit a
+    /// few pixels from it — two pointers, one of which does nothing. Only
+    /// over the picture: the Dusk controls are a sibling view with no
+    /// interaction of their own, so a button there still highlights and
+    /// still takes a click.
+    func pointerInteraction(
+        _ interaction: UIPointerInteraction, styleFor region: UIPointerRegion
+    ) -> UIPointerStyle? {
+        .hidden()
     }
 }

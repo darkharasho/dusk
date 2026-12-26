@@ -250,6 +250,9 @@ public actor Account {
     /// has always done. Only ever called for a machine on the account: the
     /// PIN half would otherwise put a prompt in front of a stranger.
     ///
+    /// `skipCertificate` goes straight to the second, for a machine that has
+    /// already accepted the certificate and then not kept it.
+    ///
     /// Throws ``DuskError/usePin(_:)`` when neither worked and the person
     /// has to type a PIN after all.
     ///
@@ -257,13 +260,17 @@ public actor Account {
     /// take the better part of a minute: holding the actor would stop the
     /// machine list being read and every other pairing behind it.
     public nonisolated func pairQuietly(
-        address: String, hostUniqueID: String, identity: Identity
+        address: String, hostUniqueID: String, identity: Identity,
+        skipCertificate: Bool = false
     ) async throws -> PairedByCertificate {
         guard let held = try await signInForPairing() else {
             throw DuskError.usePin("This device is not signed in, so pairing needs a PIN.")
         }
         let name = deviceName
         do {
+            if skipCertificate {
+                throw DuskError.usePin("it took one before and did not keep it")
+            }
             return try await offTheActor {
                 try self.dusk.pairByCertificate(
                     stored: held, address: address, hostUniqueID: hostUniqueID,

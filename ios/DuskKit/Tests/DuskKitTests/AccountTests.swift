@@ -195,7 +195,7 @@ struct AutoPairingTests {
         let now = Date()
         #expect(HostRegistry.shouldTry(nil, at: now), "never tried, so try")
         #expect(!HostRegistry.shouldTry(.usePin(at: now), at: now))
-        #expect(!HostRegistry.shouldTry(.done, at: now))
+        #expect(!HostRegistry.shouldTry(.done(at: now, byPin: false), at: now))
         #expect(!HostRegistry.shouldTry(.trying, at: now))
     }
 
@@ -564,8 +564,30 @@ struct PairingStateTests {
     @Test("A machine that is finishing is not due to be paired with")
     func aFinishingMachineIsNotDue() {
         let machine = accepted(5, pairing: .notPaired)
-        let attempts: [String: HostRegistry.PairingAttempt] = ["AAAA": .done]
+        let attempts: [String: HostRegistry.PairingAttempt] = ["AAAA": .done(at: Date(), byPin: false)]
         #expect(HostRegistry.due([machine], attempts: attempts, at: Date()).isEmpty)
+    }
+
+    /// A host can accept a certificate, restart, and come back without it.
+    /// Waiting on that for ever leaves the owner's own machine asking for a
+    /// PIN, so the other quiet way is tried once it has had its chance.
+    @Test("A machine that accepted and did not keep it is tried by PIN")
+    func aPairingThatDidNotStickIsTriedByPin() {
+        let now = Date()
+        let late = now.addingTimeInterval(Machine.finishingWindow)
+        let took: HostRegistry.PairingAttempt = .done(at: now, byPin: false)
+        let machine = accepted(5, pairing: .notPaired)
+        #expect(HostRegistry.due([machine], attempts: ["AAAA": took], at: late).count == 1)
+        #expect(HostRegistry.skipsCertificate(after: took))
+        #expect(!HostRegistry.skipsCertificate(after: nil))
+        #expect(!HostRegistry.skipsCertificate(after: .failed(at: now)))
+
+        // One that merely did not say is restarting, not forgetting.
+        let vague = accepted(5, pairing: .unknown)
+        #expect(HostRegistry.due([vague], attempts: ["AAAA": took], at: late).isEmpty)
+
+        // And a PIN that did not stick either is not a two minute loop.
+        #expect(!HostRegistry.shouldTry(.done(at: now, byPin: true), at: late))
     }
 
     /// A machine that streams but whose Dusk says nothing cannot be paired

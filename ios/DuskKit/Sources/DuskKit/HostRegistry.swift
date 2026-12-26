@@ -166,8 +166,11 @@ public final class HostRegistry {
 
     enum PairingAttempt: Equatable {
         case trying
-        /// It worked, or the host has already recorded it.
-        case done
+        /// The host said it took it. Usually the end of it, and not always:
+        /// a host can record a certificate and restart without it. One that
+        /// still answers "not paired" once it has had time to restart is
+        /// tried again, the second time by PIN.
+        case done(at: Date, byPin: Bool)
         /// It would not pair without a PIN this time. The card offers the PIN,
         /// and it is asked again much later: the bridge says the same thing
         /// for a dropped connection, a host still reading the account's list
@@ -550,8 +553,21 @@ public final class HostRegistry {
         case .none: return true
         case .failed(let at): return now.timeIntervalSince(at) >= retryAfter
         case .usePin(let at): return now.timeIntervalSince(at) >= askForPinAgainAfter
-        case .trying, .done: return false
+        case .done(let at, let byPin):
+            // The other quiet way gets one go as soon as the first has had
+            // its chance. After that it is no different from a refusal.
+            return now.timeIntervalSince(at)
+                >= (byPin ? askForPinAgainAfter : Machine.finishingWindow)
+        case .trying: return false
         }
+    }
+
+    /// Whether to go straight to the PIN this time: the host took the
+    /// certificate and it did not stick, so sending it again would only be
+    /// taken, and lost, again.
+    static func skipsCertificate(after attempt: PairingAttempt?) -> Bool {
+        if case .done = attempt { return true }
+        return false
     }
 
     /// Ask each machine which one it is, so the account's list can be
@@ -609,6 +625,9 @@ public final class HostRegistry {
             guard machine.mine, machine.isOnline, machine.pairing != .paired,
                 let id = machine.uniqueID, !id.isEmpty
             else { return false }
+            // A host that accepted is only doubted on its own word. "Did not
+            // say" is what a restarting one looks like.
+            if case .done = attempts[id], machine.pairing != .notPaired { return false }
             return shouldTry(attempts[id], at: now)
         }
     }
@@ -634,11 +653,12 @@ public final class HostRegistry {
     @discardableResult
     private func startPairing(with machine: Machine, uniqueID: String) -> Task<Bool, Never> {
         if let running = pairingTasks[uniqueID] { return running }
+        let byPin = Self.skipsCertificate(after: pairings[uniqueID])
         pairings[uniqueID] = .trying
         setPairing(true, on: uniqueID)
         let task = Task { [weak self] in
             guard let self else { return false }
-            let paired = await self.pair(machine, uniqueID: uniqueID)
+            let paired = await self.pair(machine, uniqueID: uniqueID, byPin: byPin)
             self.pairingTasks[uniqueID] = nil
             self.setPairing(false, on: uniqueID)
             // Straight back to the host rather than waiting for the next
@@ -652,16 +672,17 @@ public final class HostRegistry {
     }
 
     /// One attempt, with the bookkeeping that follows it either way.
-    private func pair(_ machine: Machine, uniqueID: String) async -> Bool {
+    private func pair(_ machine: Machine, uniqueID: String, byPin: Bool) async -> Bool {
         guard let account, let identity else { return false }
         do {
             let paired = try await account.pairQuietly(
-                address: machine.address, hostUniqueID: uniqueID, identity: identity)
+                address: machine.address, hostUniqueID: uniqueID, identity: identity,
+                skipCertificate: byPin)
             // Recorded under the id the host filed it under, which is the
             // one it answers TLS probes about.
             try? known?.remember(
                 uniqueID: paired.uniqueID, certPem: paired.serverCertPem, name: machine.name)
-            pairings[uniqueID] = .done
+            pairings[uniqueID] = .done(at: Date(), byPin: byPin)
             if let i = machines.firstIndex(where: { $0.uniqueID == uniqueID }) {
                 machines[i].pairedBefore = true
                 machines[i].problem = nil
@@ -744,7 +765,8 @@ public final class HostRegistry {
                 return true
             }
             if machine.finishing() { return true }
-            pairings[uniqueID] = nil
+            // Left as it is, so the attempt below knows a certificate has
+            // already been taken and not kept.
         }
         return await startPairing(with: machine, uniqueID: uniqueID).value
     }

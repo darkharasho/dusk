@@ -110,6 +110,68 @@ char *dusk_pair(const char *address, uint16_t http_port, uint16_t https_port,
 char *dusk_host_screen(const char *address, uint32_t width, uint32_t height);
 
 /*
+ * ----------------------------------------------------------------- stream
+ *
+ * Starting a session on a host, and ending one. For a client that decodes
+ * the stream itself; the desktop drives a separate client process instead
+ * and needs none of this.
+ *
+ * Both take ONE JSON document rather than a dozen C parameters, because a
+ * positional signature that long is one every caller gets wrong once:
+ *
+ *   {
+ *     "address": "192.168.1.50",     // required
+ *     "httpsPort": 47984,
+ *     "certPem": "-----BEGIN ...",   // required: this device's identity
+ *     "keyPem":  "-----BEGIN ...",   // required
+ *     "uniqueId": "0123456789ABCDEF",// required: the id the host filed the
+ *                                    //   pairing under
+ *     "serverCertPem": "-----BEGIN ...", // the host's, from pairing. With
+ *                                    //   none, any certificate is accepted
+ *                                    //   — so pass it.
+ *     "appId": "",                   // "" means the desktop, looked up in
+ *                                    //   the host's own app list
+ *     "width": 2388, "height": 1668, "fps": 60,
+ *     "sops": false,                 // let the host retune the app
+ *     "playAudioOnHost": false,
+ *     "audioConfiguration": 13258242,// stereo
+ *     "extraQuery": "&corever=1"     // LiGetLaunchUrlQueryParameters()
+ *   }
+ */
+
+/*
+ * Start — or rejoin — a session:
+ * {"resumed":false,"rtspSessionUrl":"rtsp://..","appVersion":"7.1.431.-1",
+ *  "gfeVersion":null,"serverCodecModeSupport":0,"riKey":"<hex>",
+ *  "riKeyId":123,"width":..,"height":..,"fps":..,"audioConfiguration":..}
+ *
+ * BLOCKS while the host starts the app, which on a machine that has to
+ * switch display modes first is seconds.
+ *
+ * "resumed" true means the host was already streaming and this rejoined that
+ * session rather than starting a new one — which is what makes coming back
+ * to a stream after the app was backgrounded work.
+ *
+ * "riKey" IS A SECRET. It is this session's input key: hand it to
+ * LiStartConnection and nothing else, and never log it.
+ *
+ * {"ok":false,"kind":"notPaired"} means the host no longer recognises this
+ * device. That needs pairing, not a retry.
+ */
+char *dusk_stream_begin(const char *request_json);
+
+/*
+ * Tell the host the session is over. Takes the same document.
+ *
+ * Best effort: a host that cannot be reached to be told has still lost its
+ * client. What it buys is the host closing the session down now instead of
+ * waiting for the stream to time out — the difference between a machine
+ * that can be streamed to again at once and one that reads as busy for the
+ * next half minute.
+ */
+char *dusk_stream_cancel(const char *request_json);
+
+/*
  * ---------------------------------------------------------------- account
  *
  * Signing in with GitHub, so this device and the owner's own machines pair

@@ -140,6 +140,134 @@ pub fn tls_client(identity: &ClientIdentity) -> Option<reqwest::Client> {
         .ok()
 }
 
+/// Accept one certificate and nothing else.
+///
+/// What [`AcceptAnyServerCert`] says should exist, for the one call where it
+/// can: a session is started against a machine this device has already
+/// paired with, so its certificate is on hand. Pinning it here is what stops
+/// a stream — the one request that carries a session key — from being
+/// started against whatever happens to answer at that address now.
+#[derive(Debug)]
+struct PinnedServerCert {
+    provider: Arc<rustls::crypto::CryptoProvider>,
+    /// The DER of every certificate the stored PEM held. A list rather than
+    /// one because a host may present a chain, and because a host that has
+    /// re-paired may have two on record.
+    pinned: Vec<Vec<u8>>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for PinnedServerCert {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if self
+            .pinned
+            .iter()
+            .any(|der| der.as_slice() == end_entity.as_ref())
+        {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            // Named rather than generic: a host that minted a new
+            // certificate is the one case this fires on in practice, and
+            // "pair again" is the answer to it.
+            Err(rustls::Error::General(
+                "this machine presented a certificate Dusk has not paired with".into(),
+            ))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// Build a client that presents this device's identity and insists on the
+/// host's.
+///
+/// `server_cert_pem` is what the host handed over when it paired — Dusk keeps
+/// it per machine for exactly this. With `None`, or with a PEM that holds no
+/// certificate, this is [`tls_client`]: a caller that has never paired has
+/// nothing to pin, and refusing to build a client would turn "not paired"
+/// into "Dusk is broken".
+pub fn tls_client_pinned(
+    identity: &ClientIdentity,
+    server_cert_pem: Option<&str>,
+) -> Option<reqwest::Client> {
+    let pinned: Vec<Vec<u8>> = server_cert_pem
+        .map(|pem| {
+            rustls_pemfile::certs(&mut pem.as_bytes())
+                .flatten()
+                .map(|der| der.as_ref().to_vec())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if pinned.is_empty() {
+        return tls_client(identity);
+    }
+
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let certs = rustls_pemfile::certs(&mut identity.cert_pem.as_slice())
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let key = rustls_pemfile::private_key(&mut identity.key_pem.as_slice())
+        .ok()
+        .flatten()?;
+
+    let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .ok()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinnedServerCert { provider, pinned }))
+        .with_client_auth_cert(certs, key)
+        .ok()?;
+
+    // The same reason as in `tls_client`: Sunshine aborts a resumed
+    // handshake.
+    config.resumption = rustls::client::Resumption::disabled();
+
+    client_builder()
+        .use_preconfigured_tls(config)
+        .tls_info(true)
+        .build()
+        .ok()
+}
+
 /// A client for the pairing port with an identity made up on the spot.
 ///
 /// What the host's watchdog asks its own pairing port with. Only whether

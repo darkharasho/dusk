@@ -27,6 +27,7 @@ use std::ffi::{c_char, CStr, CString};
 use serde::Serialize;
 
 mod account;
+mod stream;
 
 use dusk_core::identity::ClientIdentity;
 use dusk_core::model::{Activity, PairingState, ServerDetails};

@@ -21,6 +21,7 @@ pub mod applist;
 pub mod cert_pairing;
 pub mod hex;
 pub mod identity;
+pub mod launch;
 pub mod model;
 pub mod pairing;
 pub mod peer;

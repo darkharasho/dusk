@@ -87,7 +87,7 @@ struct HostAddressTests {
     func tidying() {
         // What resolving a Bonjour service on a plain LAN actually yields.
         #expect(HostAddress("fe80::1%en0") == .thisNetwork)
-        #expect(HostAddress("192.168.50.33%en1") == .thisNetwork)
+        #expect(HostAddress("192.168.1.33%en1") == .thisNetwork)
         #expect(HostAddress("[fd00::1]") == .thisNetwork)
         #expect(HostAddress(" 10.0.0.1 ") == .thisNetwork)
     }

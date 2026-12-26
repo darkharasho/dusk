@@ -8,6 +8,8 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 
+#include <stdatomic.h>
+
 #import "Logger.h"
 
 /// How many buffers to cycle.
@@ -33,7 +35,11 @@ static int sBufferBytes;
 static int sGeneration;
 /// Whether a device is open and playing, for the Details panel: "no sound"
 /// and "sound that has not started yet" look the same from outside.
-static BOOL sStarted;
+///
+/// Atomic rather than under the lock: the lock is held across
+/// `AudioQueueStart`, and the panel asks from the main thread. A device that
+/// is stuck opening is the very case the panel is for, and must not freeze it.
+static atomic_bool sStarted;
 /// Guards everything above: `playSamples:` runs on moonlight-common-c's
 /// audio thread and the completion callback on AudioQueue's own.
 static NSLock *sLock;
@@ -89,9 +95,7 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
     if (type.unsignedIntegerValue != AVAudioSessionInterruptionTypeEnded) {
         // Began. The queue is already stopped by the system; nothing to do
         // but notice, so `started` stops claiming otherwise.
-        [sLock lock];
         sStarted = NO;
-        [sLock unlock];
         return;
     }
     // Ended. Put it back, off this thread — the notification arrives on
@@ -112,10 +116,7 @@ static void DuskAudioBufferDone(void *context, AudioQueueRef queue, AudioQueueBu
 
 + (BOOL)started
 {
-    [sLock lock];
-    BOOL started = sStarted;
-    [sLock unlock];
-    return started;
+    return atomic_load(&sStarted);
 }
 
 + (void)startWithSampleRate:(int)sampleRate

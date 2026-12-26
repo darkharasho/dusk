@@ -145,7 +145,10 @@ mod tests {
     #[test]
     fn the_kinds_the_client_branches_on_are_the_ones_it_expects() {
         assert_eq!(kind(&LaunchError::NotPaired), Some("notPaired"));
-        assert_eq!(kind(&LaunchError::TimedOut(String::new())), Some("timedOut"));
+        assert_eq!(
+            kind(&LaunchError::TimedOut(String::new())),
+            Some("timedOut")
+        );
         assert_eq!(
             kind(&LaunchError::Unreachable(String::new())),
             Some("unreachable")

@@ -458,10 +458,16 @@ pub fn read_cancel(xml: &str) -> Result<(), LaunchError> {
         return Err(LaunchError::NotPaired);
     }
     if info.status_code != STATUS_OK {
-        return Err(cancel_refusal(info.status_code, serverinfo::refusal_message(xml)));
+        return Err(cancel_refusal(
+            info.status_code,
+            serverinfo::refusal_message(xml),
+        ));
     }
     match field(&info, "cancel").as_deref().map(str::trim) {
-        Some("0") => Err(cancel_refusal(info.status_code, serverinfo::refusal_message(xml))),
+        Some("0") => Err(cancel_refusal(
+            info.status_code,
+            serverinfo::refusal_message(xml),
+        )),
         _ => Ok(()),
     }
 }

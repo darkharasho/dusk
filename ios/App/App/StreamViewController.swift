@@ -344,7 +344,14 @@ final class StreamViewController: UIViewController {
                     // Closed while the host was starting it. Nobody else is
                     // going to tell the host; an attempt that was merely
                     // replaced will rejoin this session instead.
-                    if hasLeft { closeTheSession() }
+                    //
+                    // Counted as open again first: leaving already sent one
+                    // cancel, and it can have reached the host *before* this
+                    // launch did, with nothing yet to close.
+                    if hasLeft {
+                        grace.launchSent()
+                        closeTheSession()
+                    }
                     return
                 }
                 self.session = session
@@ -359,7 +366,12 @@ final class StreamViewController: UIViewController {
                 guard mine == attempt, !hasLeft else {
                     // Left while the launch was in flight, and it may have
                     // worked anyway. Nothing else will close it.
-                    if hasLeft { closeTheSession() }
+                    if hasLeft {
+                        // Unanswered may still have started, after the cancel
+                        // that leaving sent.
+                        if case DuskError.timedOut = error { grace.launchSent() }
+                        closeTheSession()
+                    }
                     return
                 }
                 switch wakingDecision(after: error) {
@@ -512,7 +524,10 @@ final class StreamViewController: UIViewController {
         }
         let callbacks = StreamCallbacks()
         callbacks.onStarted = { [weak self] in
-            DispatchQueue.main.async { self?.connectionStarted = true }
+            DispatchQueue.main.async {
+                guard let self, mine == self.attempt else { return }
+                self.connectionStarted = true
+            }
         }
         callbacks.onStage = { [weak self] stage in
             update { $0.stage(stage) }

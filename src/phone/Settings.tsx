@@ -299,9 +299,14 @@ function About() {
       <details>
         <summary className="axi-ink-dim">Open-source licences</summary>
         <p className="axi-ink-faint">
-          Dusk&rsquo;s hosting and streaming are built on Sunshine and on a fork of Moonlight, both
-          free software under the GNU General Public License, version 3. Their licence and an offer
-          of their source code are in Dusk&rsquo;s repository.
+          Dusk streams using moonlight-common-c and parts of Moonlight for iOS, and connects to
+          machines running Sunshine — all free software under the GNU General Public License,
+          version 3. The versions used, what was changed in them and an offer of their source code
+          are in Dusk&rsquo;s repository.
+        </p>
+        <p className="axi-ink-faint">
+          Audio is decoded with Opus (BSD 3-clause, Xiph.Org Foundation) and the stream is
+          encrypted with OpenSSL (Apache License 2.0).
         </p>
       </details>
     </div>

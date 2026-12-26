@@ -47,7 +47,7 @@ enum DuskInk {
 /// that is what the language does and because a touch target that only
 /// changes colour is hard to be sure you hit.
 final class DuskButton: UIButton {
-    enum Kind {
+    enum Kind: Equatable {
         /// `.axi-btn--primary`: the accent fill. One per screen.
         case primary
         /// `.axi-btn`: a surface fill. The default.
@@ -104,6 +104,11 @@ final class DuskButton: UIButton {
         case .ghost:
             backgroundColor = .clear
             setTitleColor(DuskInk.text, for: .normal)
+            // And no shadow. A layer with a transparent fill casts its
+            // shadow from its *contents*, so a ghost button with one gets a
+            // black copy of its own label offset three points down and to
+            // the right — which reads as a rendering fault, and did.
+            layer.shadowOpacity = 0
         }
     }
 
@@ -112,8 +117,10 @@ final class DuskButton: UIButton {
             // The shadow collapses under the button rather than fading: the
             // control looks pressed into the page, which is the language's
             // own idiom and is legible under a thumb.
-            layer.shadowOffset =
-                isHighlighted ? .zero : CGSize(width: DuskInk.offset, height: DuskInk.offset)
+            if kind != .ghost {
+                layer.shadowOffset =
+                    isHighlighted ? .zero : CGSize(width: DuskInk.offset, height: DuskInk.offset)
+            }
             transform =
                 isHighlighted
                 ? CGAffineTransform(translationX: DuskInk.offset, y: DuskInk.offset) : .identity

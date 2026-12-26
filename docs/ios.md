@@ -48,29 +48,139 @@ Working and proved on hardware:
   `kscreen-doctor`, driven end to end through the shipped build: a client asks
   for 2388x1668, the host answers 2384x1668 and its virtual output becomes that.
 
-## What is left, in order
+Built, and **not yet proved against a real host**:
 
-The ordering is dependency, not preference.
+- **The stream.** Tapping a paired, online card opens that machine's desktop
+  full screen. Everything below "The stream, as built" is written, builds for
+  the simulator and for a device, and has tests over the parts that can have
+  them — and not one frame of video has been decoded from a real Sunshine by
+  this code. That distinction is the whole reason this section is separate
+  from the one above it.
 
-### 1. The stream
+## The stream, as built
 
-The bulk of the remaining work, and deliberately last.
+The documented plan was "fork moonlight-ios and reskin it". What was done is
+narrower and, in the end, less of somebody else's code to carry: the protocol
+is taken whole, the decoder and the keycode table are taken and trimmed, and
+everything a desktop client needs that a game client does not is Dusk's.
 
-**Fork moonlight-ios and reskin it** rather than embed moonlight-common-c: the
-fork already has VideoToolbox decode, GameController input, touch controls and
-an overlay. The cost is that the fork is Objective-C and Swift that Dusk did
-not write.
+### What came from where
 
-Note what pairing in core bought here. Before it, the fork was also the only
-way to *pair* on iOS, which forced it earlier in the order than its size
-deserved. It no longer is.
+`ios/vendor/NOTICE.md` is the authority and lists every change with its
+reason. In outline:
 
-### 2. Touch as a desktop input
+| | |
+|---|---|
+| `moonlight-common-c` | A submodule at `b9260364`, unmodified. The protocol, with enet and nanors. |
+| `moonlight-ios` | Six files copied from `e4ba712`, under their own names. VideoToolbox decode, the connection, the keycode table. |
+| libopus, libcrypto | Upstream's prebuilt ones, fetched by `scripts/fetch-ios-deps.sh` against a pinned tag and a checked digest. Not in the repository. |
 
-A desktop being read is not a game, and this is where the remote-desktop
-framing stops being a slogan. A trackpad-style indirect pointer, text input
-that does not fight the on-screen keyboard, and something sane for
-right-click. None of this is streaming work and none of it is in the fork.
+Three of upstream's dependencies are **not** here, and dropping each was a
+measured saving rather than a preference:
+
+- **SDL3** opened an audio device and did nothing else. `DuskAudioRenderer`
+  does it with AudioQueue, which is on the device already. That is a 30 MB
+  embedded framework not shipped.
+- **FFmpeg** built an `av1C` configuration box, for a codec Dusk never offers
+  the host. Three static libraries, one unreachable branch.
+- **expat** is included by exactly one file of moonlight-common-c,
+  `Pairing.c`, which Dusk does not compile — pairing happens in `dusk-core`
+  with this device's Keychain identity.
+
+### What the session does
+
+1. Ask the host what size it will stream at for a screen this size
+   (`dusk_host_screen`), passing the **stream view's** real pixels.
+2. `GET /launch` — or `/resume`, if the host says it is already streaming —
+   over TLS, as this device's stored identity, against the host's pinned
+   certificate. In `dusk_core::launch`, so the query string and the reply
+   both have ordinary Rust tests.
+3. Hand the RTSP session URL, the `appversion` and the session's input key to
+   `LiStartConnection`.
+4. On the way out: let go of anything held, stop the connection, `GET
+   /cancel`.
+
+The Desktop app's id is read from the host's own app list, because Sunshine
+numbers it differently on every machine.
+
+**HEVC and H.264 are both offered** and the host picks, so the fallback costs
+no retry. Not 10-bit and not 4:4:4: HDR on somebody's desktop buys nothing,
+and 4:4:4 doubles the bitrate for text that is already legible. 60 fps. The
+bitrate follows moonlight-qt's measured anchors by pixel count — 1080p60 at
+20 Mbps — with a floor of 5 Mbps, because this is for *reading* a desktop and
+a desktop at 2 Mbps is unreadable text, and a ceiling of 15 Mbps on anything
+that looks remote.
+
+### Touch as a desktop input
+
+A desktop being read is not a game, and `DuskKit.Trackpad` is where that
+stops being a slogan. One finger moves the pointer like a trackpad; a tap is
+a left click; two fingers tapping together are a right click; two fingers
+dragging scroll; hold-then-drag drags; a pinch zooms **this device's** view
+and the host never hears about it.
+
+Modelled on moonlight-ios's `RelativeTouchHandler`, which had reached the
+same conclusions, but rewritten as a value type with no UIKit in it so the
+rules can be tested rather than only tried. Two of them are worth stating
+because they are not obvious:
+
+- **The peak finger count decides, not the final one.** Two fingers never
+  leave the glass at the same instant, so a right click read from the count
+  at lift-off is a left click about half the time.
+- **Travel below one host pixel accumulates.** Scaled down — a large view
+  onto a small host — a slow drag moves a fraction of a pixel per callback,
+  and discarding each of those means the pointer never moves at all. The
+  first version of this had a `defer` that overwrote the anchor being kept
+  on purpose, and the test for it is the only reason it was found.
+
+## What has not been proved
+
+Said plainly, because everything above reads as though it works:
+
+- **No frame of video has been decoded from a real host by this code.** It
+  builds for the simulator and for a device, the Rust and Swift either side
+  of the stream have tests, and the four screens have been looked at on both
+  — and that is the whole of it. A throwaway Sunshine on this machine was
+  considered and not run: Dusk's own host service is running here, and a
+  second one sharing its ports is the one experiment that could disturb it.
+- **The audio path has never played a sample.** `DuskAudioRenderer` replaced
+  SDL, which is the largest single departure from upstream, and it is
+  unexercised.
+- **The pinned-certificate TLS client has never completed a handshake.**
+  `tls::tls_client_pinned` has the shape of the one beside it and no test
+  that runs it against a host.
+- **Coming back from the background has never resumed a real session.** The
+  `/resume` path is the one the host takes when it says it is busy, and
+  nothing here has made a host say that.
+
+## What is left
+
+### An iPad will not go landscape
+
+Measured, and it is the system's rule rather than a bug to fix: iPadOS
+ignores an interface-orientation request from any app that supports
+multitasking, and iPadOS 26 — where every app is in a resizable window —
+ignores `UIRequiresFullScreen` as well. An iPad Pro 13-inch opens a desktop
+in a 1032x1376 portrait view with that key set and without it.
+
+So the stream asks the host for a picture the shape of **the view it really
+has** rather than the panel's landscape size. A portrait desktop that fills
+an iPad beats a landscape one squashed into it. Whether that is the right
+answer, or whether a tablet should rotate its own picture inside a portrait
+window, is open.
+
+### Smaller, and known
+
+- Nothing uses a hardware **mouse or trackpad** on an iPad. A hardware
+  keyboard does work — `UIKey` is exactly what the vendored translator takes
+  — and a pointer would need `UIPointerInteraction` and a scroll gesture,
+  neither of which came free.
+- The **on-screen keyboard** sends a character at a time through
+  `KeyboardSupport`'s table. A key that table does not know is dropped
+  silently.
+- **Controllers** are not wired up at all. They come free with upstream's
+  `ControllerSupport`, which is not vendored, and a desktop client is the
+  wrong place to start.
 
 ## The account on a phone
 

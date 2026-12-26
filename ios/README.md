@@ -9,7 +9,9 @@ your hosts and this device is not one of them.
 | | |
 |---|---|
 | `DuskKit/` | The Swift side: `Dusk` (an actor over the C ABI), `HostBrowser` (Bonjour), `IdentityStore` and `AccountStore` (Keychain), `Account` (the sign-in), `HostRegistry` (what the grid binds to) |
-| `App/` | The Capacitor shell. `DuskPlugin.swift` forwards the page's calls onto DuskKit and nothing more |
+| `App/` | The Capacitor shell. `DuskPlugin.swift` forwards the page's calls onto DuskKit; `Stream*.swift` is the one screen that is not a web page |
+| `Stream/` | Dusk's own native glue for streaming — the audio device, the video surface, the bridging header |
+| `vendor/` | Somebody else's: the streaming protocol and decoder. `vendor/NOTICE.md` says whose, which commit, and what was changed |
 | `../src-tauri/ffi/` | `dusk-ffi`, the C ABI over `dusk-core` |
 | `../src-tauri/core/` | `dusk-core`, the platform-independent half — host records, pairing, GameStream queries |
 
@@ -18,7 +20,9 @@ on the network, ask each whether it is up, busy and paired, fold two
 addresses for one machine onto one card, **pair with a host from the
 device** — showing a PIN that is typed on the host, with no desktop involved
 — and **sign in with GitHub so your own machines pair with no PIN at all**,
-which is the desktop's scheme unchanged on the wire.
+which is the desktop's scheme unchanged on the wire — and **open a paired
+machine's desktop full screen**, with audio, a trackpad-style pointer and a
+keyboard.
 
 Verified against real hardware (a Mac mini and a Bazzite box, both running
 Sunshine): Bonjour finds both, each resolves and probes in ~2s, and a
@@ -26,6 +30,19 @@ certificate paired with Bazzite reads back as `paired` with the app it is
 running.
 
 ## Building
+
+Two things the streaming client needs are not in this repository, and one
+script fetches both:
+
+```sh
+scripts/fetch-ios-deps.sh      # the protocol submodule, libopus, libcrypto
+```
+
+It checks out `vendor/moonlight-common-c` (pinned by commit, with its own
+two submodules) and downloads upstream's prebuilt libopus and libcrypto from
+a pinned release, checking the archive's digest. ~40 MB, gitignored,
+idempotent. `.github/workflows/ios.yml` runs it, so nothing about a CI build
+is manual.
 
 The GitHub OAuth client ID is baked into `dusk-core` at build time and is
 public by design — the device flow has no secret. CI sets
@@ -51,6 +68,31 @@ For an actual app, build the XCFramework and link that instead:
 
 ```sh
 ../src-tauri/ffi/build-xcframework.sh     # → ffi/build/DuskFFI.xcframework
+ruby ../scripts/wire-ios-project.rb       # after any `cap sync`
+```
+
+Build it for both, because the two differ in ways that matter — the
+streaming client links hand-written arm64 assembly, and the device and
+simulator slices of libopus and libcrypto are separate archives behind
+separate search paths:
+
+```sh
+xcodebuild -project App/App.xcodeproj -scheme App -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project App/App.xcodeproj -scheme App -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+```
+
+### Looking at the stream without a host
+
+Every state the stream view can be in needs a paired machine on the same
+network to see, which makes the four screens somebody has to look at the
+four screens nobody can. `#if DEBUG` only:
+
+```sh
+xcrun simctl launch <device> com.darkharasho.dusk \
+  -dusk-stream-preview streaming     # or connecting, failed, unpaired, keyboard
 ```
 
 `Package.swift` links the macOS static library with `unsafeFlags`, which is
@@ -90,10 +132,11 @@ pair again.
   test bundle, which has no data-protection keychain to reach: the test that
   checks the sign-in is stored `WhenUnlockedThisDeviceOnly` says so and skips
   (`OSStatus -34018`). In the app, signed even to run locally, it works.
-- **The stream.** The plan is to fork moonlight-ios and reskin it rather than
-  embed moonlight-common-c: the fork already has VideoToolbox decode,
-  GameController input, touch controls and an overlay. This is the bulk of
-  the remaining work.
+- **The stream against a real host.** It is built — see "The stream, as
+  built" in `../docs/ios.md` — and not one frame of video has been decoded
+  from a real Sunshine by this code. The audio path, the pinned-certificate
+  TLS client and the resume-after-background path are all unexercised. That
+  section lists them.
 
 ## Distribution
 

@@ -58,6 +58,8 @@ final class StreamViewController: UIViewController {
     private let keyboardField = StreamKeyboardField()
     private let status = StreamStatusView()
 
+    /// Whether the first connection has been started. See `viewDidAppear`.
+    private var hasConnected = false
     /// Set when the session ended and the host still has to be told.
     private var needsCancel = false
     /// Whether the app was put away while a stream was running, so coming
@@ -154,7 +156,45 @@ final class StreamViewController: UIViewController {
 
         watchTheApp()
         render()
+    }
+
+    /// Connect once the view has the size it is going to have.
+    ///
+    /// Not from `viewDidLoad`: the host is asked for a stream the shape of
+    /// this view, and in `viewDidLoad` the view is still whatever size the
+    /// grid was — portrait, on a phone. Asking then gets a portrait desktop
+    /// on a landscape screen, which is the letterboxed strip this whole
+    /// feature exists to avoid.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !hasConnected else { return }
+        hasConnected = true
         connect()
+    }
+
+    /// Ask to be landscape.
+    ///
+    /// `supportedInterfaceOrientations` alone is enough on a phone and is
+    /// not on an iPad, where **nothing is**. iPadOS ignores an orientation
+    /// request from any app that supports multitasking, and on iPadOS 26
+    /// — which puts every app in a resizable window — it ignores
+    /// `UIRequiresFullScreen` too. Measured: an iPad Pro 13-inch opens a
+    /// desktop in a 1032x1376 portrait view with the plist key set and
+    /// without it.
+    ///
+    /// So this is a request, and the answer to its being refused is not to
+    /// force it but to ask the host for a stream the shape of the view
+    /// there really is — see `wantedSize`. A portrait desktop that fills
+    /// an iPad beats a landscape one squashed into it.
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        setNeedsUpdateOfSupportedInterfaceOrientations()
+        guard let scene = view.window?.windowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { _ in
+            // Refused in Slide Over, where nothing can be full screen
+            // anyway. The picture still arrives; it is simply the shape of
+            // the slot it is in.
+        }
     }
 
     deinit {
@@ -183,8 +223,7 @@ final class StreamViewController: UIViewController {
                 // that cannot size a stream at all is its own monitor — and
                 // that is still the size to ask for, because it is what will
                 // be encoded.
-                let panel = StreamSettings.devicePanel
-                let screen = try await dusk.hostScreen(machine.address, fitting: panel)
+                let screen = try await dusk.hostScreen(machine.address, fitting: wantedSize)
                 let settings = StreamSettings.forStream(
                     size: (screen.width, screen.height),
                     network: .seen(rttMs: machine.rttMs, throughTunnel: false))
@@ -209,6 +248,28 @@ final class StreamViewController: UIViewController {
                 render()
             }
         }
+    }
+
+    /// What size to ask the host for: this view, in real pixels.
+    ///
+    /// The *view*, not the panel, and the difference is an iPad. A phone
+    /// rotates to landscape on a view controller's say-so and the two are
+    /// the same thing; an iPad that can be put in Split View does not, so
+    /// `requestGeometryUpdate` above is a request rather than a guarantee
+    /// and the view may honestly be portrait. Asking for the panel's
+    /// landscape size then gets a wide desktop squashed into a tall view,
+    /// which is worse than a portrait desktop that fills it.
+    ///
+    /// Real pixels, because `bounds` is points: a host told 1032x1376 would
+    /// stream a picture a quarter of the size of the screen it is going to.
+    /// Falls back to the panel if the view has no size yet, which is a
+    /// window that has not been laid out and not something to refuse over.
+    private var wantedSize: (width: UInt32, height: UInt32) {
+        let scale = view.window?.screen.scale ?? UIScreen.main.scale
+        let width = UInt32(max(0, view.bounds.width * scale))
+        let height = UInt32(max(0, view.bounds.height * scale))
+        guard width > 0, height > 0 else { return StreamSettings.devicePanel }
+        return (width, height)
     }
 
     /// Hand the session to the streaming client.
@@ -482,6 +543,16 @@ final class StreamViewController: UIViewController {
         }
 
         private func showTestPattern() {
+            // After a beat: the view is still at its pre-rotation size when
+            // the preview starts, and a pattern drawn at that size and then
+            // stretched into landscape has a grid that is no longer square —
+            // which is the one thing the grid is there to show.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.drawTestPattern()
+            }
+        }
+
+        private func drawTestPattern() {
             let size = view.bounds.size
             let pattern = UIImageView(
                 image: StreamPreview.testPattern(

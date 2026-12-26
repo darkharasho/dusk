@@ -31,3 +31,8 @@ pub mod store;
 pub mod tls;
 
 pub use identity::ClientIdentity;
+
+/// The HTTP client every call here takes, re-exported so a crate built on
+/// this one does not have to name the same version and the same TLS features
+/// a second time and hope they match.
+pub use reqwest;

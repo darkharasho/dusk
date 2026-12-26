@@ -99,6 +99,98 @@ char *dusk_pair(const char *address, uint16_t http_port, uint16_t https_port,
  */
 char *dusk_host_screen(const char *address, uint32_t width, uint32_t height);
 
+/*
+ * ---------------------------------------------------------------- account
+ *
+ * Signing in with GitHub, so this device and the owner's own machines pair
+ * with no PIN and nothing on anyone's screen.
+ *
+ * THE CALLER OWNS THE KEYSTORE. Every call below takes the stored sign-in as
+ * a JSON string ("stored", NULL when there is none) and hands back a new one
+ * whenever it changed. That blob holds the GitHub token and this device's
+ * two private keys: it belongs in the Keychain, this-device-only, and
+ * nowhere else — not UserDefaults, not a log, not anything above the native
+ * layer.
+ *
+ * A "stored" that cannot be parsed is reported as a failure, never as a
+ * device with no sign-in. The difference matters: minting a replacement
+ * identity over one that was merely unreadable orphans this device's entry
+ * on the account and loses every sealed message addressed to it.
+ */
+
+/* Whether this build has a GitHub client ID: {"available":true}. With none,
+ * say sign-in is unavailable in this build rather than failing obscurely. */
+char *dusk_account_available(void);
+
+/* Start the device flow:
+ * {"deviceCode":"..","userCode":"..","verificationUrl":"..",
+ *  "expiresIn":900,"interval":5}.
+ * Show userCode and verificationUrl; keep deviceCode for the polls. */
+char *dusk_account_begin(void);
+
+/* Ask ONCE whether the code has been entered: {"status":"pending"} ,
+ * {"status":"slowDown"} or {"status":"token","token":{...}}.
+ *
+ * One poll, not a loop — the waiting belongs to whoever has the screen and
+ * the Cancel button. Leave "interval" seconds between polls and add five
+ * more each time it answers slowDown; that is GitHub's rule.
+ *
+ * "token" is a secret. Hand it straight to dusk_account_finish. */
+char *dusk_account_poll(const char *device_code);
+
+/* Finish signing in and publish this device to the account:
+ * {"stored":"...","user":{"id":..,"login":"..","avatarUrl":".."}}.
+ *
+ * Keep "stored" in the Keychain, replacing whatever was there. Passing the
+ * existing blob matters: signing in again as the same person keeps this
+ * device's machine id, so its entry on the account is replaced rather than
+ * joined by a stale one. */
+char *dusk_account_finish(const char *stored, const char *token,
+                          const char *device_name);
+
+/* The account's machine list:
+ * {"user":{..},"machine":"..","machines":[{"id":"..","name":"..",
+ *  "addresses":[..],"client":false,"thisMachine":true}],"expired":".."}.
+ *
+ * GOES TO GITHUB EVERY TIME — there is no cache between calls. For a launch,
+ * a sign-in, and a timer measured in minutes. On a grid's poll tick it would
+ * spend the account's whole rate limit.
+ *
+ * Signed out is {"user":null,"machines":[]} and not a failure. */
+char *dusk_account_machines(const char *stored);
+
+/* Sign out: take this device off the account's list so the others stop
+ * trusting it. Best effort against GitHub — a device signing out with no
+ * network still signs out — so clear the keystore whatever this answers. */
+char *dusk_account_sign_out(const char *stored);
+
+/* Pair with a host by certificate, no PIN:
+ * {"serverCertPem":"..","uniqueId":"..","ready":true}.
+ *
+ * This device sends its certificate signed for that host; the host checks
+ * the signature against the account's machine list and replies with its own,
+ * signed back. Both halves are checked here.
+ *
+ * {"ok":false,"kind":"usePin"} means nothing went wrong and the PIN is the
+ * way in: a host that is not one of yours, one too old to know the request,
+ * or one that declined. Fall back; do not retry it on a timer.
+ *
+ * "ready" false means the host recorded the pairing and has to wait for a
+ * stream to end before it can stream here. A probe will report it paired. */
+char *dusk_account_pair_cert(const char *stored, const char *address,
+                             const char *host_unique_id, const char *cert_pem,
+                             const char *device_name);
+
+/* Which machine is this? {"machine":"..","name":"..","version":".."}.
+ *
+ * The join between the account's list, which is keyed by machine id, and
+ * whatever is advertising on this network. A name will not do it: a machine
+ * can be one thing on the account and another over Bonjour.
+ *
+ * An error means nothing answered or a Dusk too old to know the question
+ * did — which is "cannot be claimed as yours", not a fault. */
+char *dusk_identify(const char *address);
+
 #ifdef __cplusplus
 }
 #endif

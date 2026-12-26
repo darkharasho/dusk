@@ -26,6 +26,8 @@ use std::ffi::{c_char, CStr, CString};
 
 use serde::Serialize;
 
+mod account;
+
 use dusk_core::identity::ClientIdentity;
 use dusk_core::model::{Activity, PairingState, ServerDetails};
 use dusk_core::serverinfo;
@@ -37,7 +39,7 @@ use dusk_core::serverinfo;
 /// Built on first use and never torn down: a client probes hosts for as long
 /// as it is open, and standing one up per call would pay for thread creation
 /// on every probe.
-fn runtime() -> &'static tokio::runtime::Runtime {
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     use std::sync::OnceLock;
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -58,7 +60,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 /// so an error is never mistaken for a host that answered nothing.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Reply<T: Serialize> {
+pub(crate) struct Reply<T: Serialize> {
     ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<T>,
@@ -76,7 +78,7 @@ struct Reply<T: Serialize> {
 }
 
 impl<T: Serialize> Reply<T> {
-    fn ok(value: T) -> Self {
+    pub(crate) fn ok(value: T) -> Self {
         Self {
             ok: true,
             value: Some(value),
@@ -84,10 +86,10 @@ impl<T: Serialize> Reply<T> {
             kind: None,
         }
     }
-    fn err(error: impl Into<String>) -> Self {
+    pub(crate) fn err(error: impl Into<String>) -> Self {
         Self::failed(error, None)
     }
-    fn failed(error: impl Into<String>, kind: Option<&'static str>) -> Self {
+    pub(crate) fn failed(error: impl Into<String>, kind: Option<&'static str>) -> Self {
         Self {
             ok: false,
             value: None,
@@ -98,7 +100,7 @@ impl<T: Serialize> Reply<T> {
 }
 
 /// Serialise a reply and hand ownership to the caller.
-fn reply_out<T: Serialize>(reply: Reply<T>) -> *mut c_char {
+pub(crate) fn reply_out<T: Serialize>(reply: Reply<T>) -> *mut c_char {
     let json = serde_json::to_string(&reply).unwrap_or_else(|err| {
         // A reply that will not serialise is a bug here, not a caller error,
         // but returning null would read as "bad arguments". Hand back a
@@ -120,7 +122,7 @@ fn reply_out<T: Serialize>(reply: Reply<T>) -> *mut c_char {
 ///
 /// # Safety
 /// `ptr` must be null or a valid NUL-terminated string.
-unsafe fn borrow<'a>(ptr: *const c_char) -> Option<&'a str> {
+pub(crate) unsafe fn borrow<'a>(ptr: *const c_char) -> Option<&'a str> {
     if ptr.is_null() {
         return None;
     }

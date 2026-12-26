@@ -141,7 +141,11 @@ pub enum Poll {
 ///
 /// `refresh` is kept only so the stored shape need not change if GitHub ever
 /// permits this from a public client. Nothing reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Serialised so a client with a device flow split across several calls can
+/// hold what it was given between them — the phone's bridge polls in one call
+/// and finishes the sign-in in another. Never logged, never shown, and on
+/// Apple platforms never anywhere but the Keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tokens {
     pub access: String,
     pub refresh: Option<String>,

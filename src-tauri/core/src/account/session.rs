@@ -655,6 +655,16 @@ impl AccountSession {
         }
     }
 
+    /// Read the machine list now, and say whether it could be read.
+    ///
+    /// For a caller with nowhere to put a log line and a screen that has to
+    /// say something: a list that could not be read is the difference
+    /// between "none of these are yours" and "Dusk could not find out", and
+    /// [`Self::prime`] deliberately swallows that distinction.
+    pub async fn read_list(&self, http: &reqwest::Client) -> Result<(), String> {
+        self.refresh_list(http).await
+    }
+
     /// Read the machine list again now, however recently it was read.
     /// For the Refresh button: a person pressing it wants the newest answer.
     pub async fn refresh_now(&self, http: &reqwest::Client) {

@@ -96,14 +96,8 @@ pub(crate) async fn finish(
     account: &AccountState,
     tokens: github::Tokens,
 ) -> Result<github::User, String> {
-    dusk_core::account::session::finish(
-        http,
-        account,
-        tokens,
-        &crate::peer::host_name(),
-        false,
-    )
-    .await
+    dusk_core::account::session::finish(http, account, tokens, &crate::peer::host_name(), false)
+        .await
 }
 
 /// Tell the account where this machine answers, if that has changed.

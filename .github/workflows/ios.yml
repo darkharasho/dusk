@@ -43,6 +43,13 @@ jobs:
     timeout-minutes: 60
     env:
       PROJECT: ios/App/App.xcodeproj
+      # Baked into dusk-core at compile time, so every step that builds Rust
+      # needs it — the XCFramework the app links, and the libraries the Rust
+      # and Swift tests link. Public by design: the device flow has no
+      # secret. Unset, the app says sign-in is unavailable in this build
+      # rather than failing somewhere obscure, which is what a fork's run
+      # gets. `release.yml` sets the same variable for the desktop.
+      DUSK_GITHUB_CLIENT_ID: ${{ vars.DUSK_GITHUB_CLIENT_ID }}
 
     steps:
       # Pinned so a new runner default does not change the SDK under us.

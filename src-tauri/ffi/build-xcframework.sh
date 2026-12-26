@@ -26,6 +26,16 @@ DEVICE="aarch64-apple-ios"
 SIM_ARM="aarch64-apple-ios-sim"
 SIM_X86="x86_64-apple-ios"
 
+# The GitHub OAuth client ID is baked into dusk-core at compile time (it is
+# public by design — the device flow has no secret). Passed through
+# explicitly rather than left to inheritance so it is obvious that a build
+# without it produces an app that says sign-in is unavailable in this build,
+# and so a changed value reaches cargo's `rerun-if-env-changed`.
+export DUSK_GITHUB_CLIENT_ID="${DUSK_GITHUB_CLIENT_ID:-}"
+if [[ -z "$DUSK_GITHUB_CLIENT_ID" ]]; then
+    echo "==> No DUSK_GITHUB_CLIENT_ID: this build will have no GitHub sign-in"
+fi
+
 echo "==> Building for $DEVICE, $SIM_ARM and $SIM_X86 ($PROFILE)"
 for target in "$DEVICE" "$SIM_ARM" "$SIM_X86"; do
     rustup target add "$target" >/dev/null 2>&1 || true

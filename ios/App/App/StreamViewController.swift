@@ -22,6 +22,15 @@ struct StreamMachine {
 /// decoder writing into a `CALayer`, and every millisecond between a finger
 /// and the pointer it moves is a millisecond a compositor would have added.
 ///
+/// # What "full screen" has to cover
+///
+/// The brand strip as well as the page. `MastheadView` is UIKit rather than
+/// HTML — see its own notes for why — and it is covered here only because
+/// it is a *subview of the web view*, which is `MainViewController`'s own
+/// view, which a `.fullScreen` presentation replaces. If it ever moves to
+/// the window, this has to hide it explicitly. Checked on a simulator: no
+/// strip over the picture on either a phone or a tablet.
+///
 /// # The four things it has to get right
 ///
 /// - **Say what it is doing.** A launch can take seconds while a host

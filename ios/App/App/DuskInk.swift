@@ -12,6 +12,11 @@ import UIKit
 /// the alternative is a web view over the video for a toolbar with six
 /// buttons on it, which would put a compositor between a finger and the
 /// pointer it is meant to move.
+///
+/// `MastheadView` carries its own copy for the same reason, and of
+/// different tokens — `--axi-bg` where this holds `--axi-ground`. They are
+/// not duplicates to merge; they are two places that have to be checked
+/// when the language changes.
 enum DuskInk {
     /// `--axi-ground`: the page itself.
     static let ground = UIColor(red: 0x15 / 255, green: 0x18 / 255, blue: 0x1d / 255, alpha: 1)

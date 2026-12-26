@@ -18,6 +18,11 @@ import { Dusk, type Machine } from "./dusk";
 export function canOpen(machine: Machine): boolean {
   if (machine.reachability.kind !== "online") return false;
   if (machine.pairing === "notPaired") return false;
+  // Mid-pairing, either way round. A host that is restarting to load a
+  // pairing it has just taken will refuse a stream, and a quiet pairing in
+  // flight is seconds from changing the answer — opening either would be a
+  // failure screen for something that was about to work on its own.
+  if (machine.isPairing || machine.finishing) return false;
   return machine.pairing === "paired" || machine.pairedBefore;
 }
 

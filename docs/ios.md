@@ -103,6 +103,16 @@ measured saving rather than a preference:
 The Desktop app's id is read from the host's own app list, because Sunshine
 numbers it differently on every machine.
 
+The view is presented over `MainViewController`, which covers the brand
+strip as well as the page — `MastheadView` is a subview of the web view, so
+a full-screen presentation takes both. If the strip ever moves to the
+window, the stream has to hide it by hand.
+
+A card that is mid-pairing does not open, either way round: a host
+restarting to load a pairing it has just taken will refuse a stream, and a
+quiet pairing in flight is seconds from changing the answer. Opening either
+would be a failure screen for something that was about to work on its own.
+
 **HEVC and H.264 are both offered** and the host picks, so the fallback costs
 no retry. Not 10-bit and not 4:4:4: HDR on somebody's desktop buys nothing,
 and 4:4:4 doubles the bitrate for text that is already legible. 60 fps. The

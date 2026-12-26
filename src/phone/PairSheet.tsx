@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import type { Machine } from "./dusk";
 
 export interface Pairing {
@@ -11,52 +13,57 @@ export interface Pairing {
  * The PIN, shown while the host is asked for it.
  *
  * It is on screen before `pair` is called, never after: that call does not
- * return until the digits have been typed on the host, because Sunshine
- * refuses a PIN nobody is waiting on.
+ * return until the digits have been typed on the host, which refuses a PIN
+ * nobody is waiting on.
  */
 export function PairSheet({ pairing, onClose }: { pairing: Pairing; onClose: () => void }) {
   const { machine, pin, state, why } = pairing;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!dialogRef.current?.open) dialogRef.current?.showModal();
+  }, []);
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-label={`Pair with ${machine.name}`}>
-      <div className="sheet__card">
+    <dialog className="axi-modal" ref={dialogRef} aria-labelledby="pair-title" onClose={onClose}>
+      <div className="axi-modal__head">
+        <h2 id="pair-title">{state === "done" ? "Paired" : `Pair with ${machine.name}`}</h2>
+      </div>
+
+      <div className="axi-modal__body axi-stack" aria-live="polite">
         {state === "waiting" && (
           <>
-            <p className="sheet__lead">
-              Type this on <strong>{machine.name}</strong>
-            </p>
-            <p className="sheet__pin" aria-label={pin.split("").join(" ")}>
+            <p>Type this PIN on {machine.name}.</p>
+            <p className="dusk-pin" aria-label={pin.split("").join(" ")}>
               {pin}
             </p>
-            <p className="sheet__note">Waiting for it…</p>
+            <span className="axi-row dusk-looking">
+              <span className="axi-spinner" />
+              Waiting for the PIN
+            </span>
           </>
         )}
-
-        {state === "done" && (
-          <>
-            <p className="sheet__lead">Paired with {machine.name}.</p>
-            <p className="sheet__note">It will show as paired on the next check.</p>
-          </>
-        )}
-
+        {state === "done" && <p>This device can now connect to {machine.name}.</p>}
         {state === "wrongPin" && (
-          <>
-            <p className="sheet__lead">That PIN did not match.</p>
-            <p className="sheet__note">Close this and try pairing again for a fresh one.</p>
-          </>
+          <p>That PIN did not match. Close this and pair again for a new one.</p>
         )}
-
         {state === "failed" && (
           <>
-            <p className="sheet__lead">Pairing did not finish.</p>
-            <p className="sheet__note">{why}</p>
+            <p>Pairing did not finish.</p>
+            {why && <p className="axi-ink-danger">{why}</p>}
           </>
         )}
+      </div>
 
-        <button type="button" className="sheet__close" onClick={onClose}>
+      <div className="axi-modal__foot">
+        <button
+          type="button"
+          className={`axi-btn${state === "done" ? " axi-btn--primary" : " axi-btn--ghost"}`}
+          onClick={onClose}
+        >
           {state === "waiting" ? "Cancel" : "Close"}
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }

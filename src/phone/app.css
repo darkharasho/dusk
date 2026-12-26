@@ -1,219 +1,164 @@
-/* The phone grid. Its own stylesheet rather than the desktop's design system:
-   the shapes here are a single scrolling list under a notch, which has little
-   in common with a resizable window, and importing the desktop CSS would drag
-   in rules for panels this app does not have. The palette is shared by hand so
-   the two still look like one product. */
-
-:root {
-  --ground: #0f0f12;
-  --raised: #17171c;
-  --line: #26262e;
-  --text: #e8e8ee;
-  --dim: #9a9aa6;
-  --accent: #8b7bd8;
-  --good: #5bbd8a;
-  --busy: #d8a657;
-  --away: #6a6a76;
-  color-scheme: dark;
-}
-
-* {
-  box-sizing: border-box;
-}
+/*
+ * What axi-design does not already draw, for a phone or a tablet.
+ *
+ * The look is the desktop's: the same language, the same ink, the same card.
+ * What lives here is only what a touch screen changes -- the unsafe areas and
+ * the size of a thumb -- plus the few `dusk-` rules the two apps share by
+ * name. The desktop's own stylesheet is not imported, because the rest of it
+ * lays out a titlebar and settings pages this app does not have.
+ */
 
 html,
 body,
 #root {
-  margin: 0;
-  height: 100%;
-  background: var(--ground);
+  min-height: 100%;
 }
 
 body {
-  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  color: var(--text);
-  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* `viewport-fit=cover` with Capacitor's `contentInset: never` means the page
-   owns the unsafe areas, so every edge is padded here rather than by the
-   shell. Without this the first card sits under the clock. */
-.grid {
-  min-height: 100%;
-  padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 16px)
-    calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 16px);
+   owns the unsafe areas. The masthead is what reaches the top of the screen,
+   so it carries that inset; without it the brand sits under the clock. */
+.axi-mast {
+  padding-top: env(safe-area-inset-top);
 }
 
-.grid__head {
+.axi-mast__in,
+.dusk-page {
+  padding-left: calc(env(safe-area-inset-left) + 18px);
+  padding-right: calc(env(safe-area-inset-right) + 18px);
+}
+
+.dusk-page {
+  padding-top: 22px;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 40px);
+}
+
+.dusk-page :where(p),
+.axi-modal__body :where(p) {
+  margin: 0;
+}
+
+.dusk-mark {
+  width: 34px;
+  height: 34px;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.dusk-icon {
+  display: inline-flex;
+}
+
+.dusk-icon .axi-icon {
+  --axi-icon-size: 14px;
+  vertical-align: 0;
+}
+
+/* 44pt is Apple's own minimum, and the point below which a thumb misses. */
+.axi-btn {
+  min-height: 44px;
+}
+
+.dusk-row__end {
+  margin-left: auto;
+}
+
+.dusk-section__head {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
   margin-bottom: 14px;
 }
 
-.grid__head h1 {
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+.dusk-section__head .axi-eyebrow {
   margin: 0;
-}
-
-.grid__looking,
-.grid__empty,
-.grid__failure {
-  color: var(--dim);
-  font-size: 13px;
-}
-
-.grid__failure {
-  color: #e0786f;
-}
-
-.grid__empty {
-  margin: 24px 2px;
-}
-
-.grid__cards {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
-}
-
-.card {
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 13px 14px;
-}
-
-/* A machine that cannot be reached is dimmed rather than hidden: it is still
-   one of yours, and hiding it would read as the app having lost it. */
-.card--away {
-  opacity: 0.55;
-}
-
-.card__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
-.card__name {
-  font-weight: 600;
-  letter-spacing: -0.005em;
+.dusk-count {
+  font: var(--axi-t-micro);
+  color: var(--axi-text-dim);
+  padding: 3px 6px;
+  border: var(--axi-border-hairline) solid var(--axi-rule);
 }
 
-.card__address,
-.card__detail {
-  color: var(--dim);
-  font-size: 12.5px;
-  margin: 3px 0 0;
+.dusk-looking {
+  --axi-row-gap: 8px;
+  --axi-spinner-size: 12px;
+  font: var(--axi-t-small);
+  color: var(--axi-text-dim);
 }
 
-.card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+.dusk-grid {
+  --axi-grid-min: 280px;
 }
 
-.chip {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
+.dusk-notice {
+  margin-bottom: 22px;
 }
 
-.chip--paired {
-  background: color-mix(in srgb, var(--good) 18%, transparent);
-  color: var(--good);
-}
-.chip--known {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
-}
-.chip--busy {
-  background: color-mix(in srgb, var(--busy) 18%, transparent);
-  color: var(--busy);
-}
-.chip--new {
-  background: color-mix(in srgb, var(--dim) 15%, transparent);
-  color: var(--dim);
-}
-.chip--away {
-  background: color-mix(in srgb, var(--away) 20%, transparent);
-  color: var(--away);
+.dusk-card__address,
+.dusk-card__detail {
+  font-family: var(--axi-mono);
 }
 
-.card__action {
-  margin-top: 11px;
-  width: 100%;
-  /* 44pt: Apple's own minimum, and the point below which a thumb misses. */
-  min-height: 44px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #15121f;
-  font: inherit;
-  font-weight: 650;
+.dusk-card__detail {
+  margin-left: auto;
+  font-weight: 400;
 }
 
-.card__action:active {
-  filter: brightness(0.92);
-}
-
-.sheet {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
-}
-
-.sheet__card {
-  width: 100%;
-  max-width: 320px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 22px 20px;
+.dusk-empty {
   text-align: center;
 }
 
-.sheet__lead {
-  margin: 0;
-  font-size: 15px;
+.dusk-empty > * {
+  margin-inline: auto;
 }
 
-/* Tabular figures so the digits do not shuffle as they are read aloud, and
-   wide tracking because this is read off a screen and typed on another. */
-.sheet__pin {
-  margin: 14px 0 6px;
-  font-size: 42px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
+.dusk-empty__body {
+  max-width: 46ch;
 }
 
-.sheet__note {
-  margin: 6px 0 0;
-  color: var(--dim);
-  font-size: 13px;
+.dusk-field {
+  display: grid;
+  gap: 5px;
 }
 
-.sheet__close {
-  margin-top: 18px;
-  width: 100%;
+.dusk-field > label {
+  font: var(--axi-t-small);
+  color: var(--axi-text-dim);
+}
+
+/* Below 16px iOS zooms the page in on focus and leaves it there. */
+.dusk-field .axi-input {
+  font-size: 16px;
   min-height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
+}
+
+.dusk-pin {
+  font-family: var(--axi-mono);
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  /* The tracking is applied to the right of each glyph, including the last,
+     which would otherwise sit visibly off-centre. */
+  text-indent: 0.22em;
+  text-align: center;
+  color: var(--axi-accent);
+}
+
+/* A card's action runs its full width, so its label sits in the middle. */
+.axi-card > .axi-btn {
+  justify-content: center;
+}
+
+.axi-modal {
+  width: min(420px, calc(100vw - 36px));
 }

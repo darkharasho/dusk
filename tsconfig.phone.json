@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": []
   },
-  "include": ["src/phone", "src/types.ts"]
+  "include": ["src/vite-env.d.ts", "src/phone", "src/types.ts"]
 }

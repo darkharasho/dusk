@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { Dusk, type GridState, type Machine } from "./dusk";
+import { Dusk, type AccountView, type GridState, type Machine } from "./dusk";
 import { Icon } from "../components/Icon";
 import { AddMachine } from "./AddMachine";
 import { MachineCard, machineState } from "./MachineCard";
 import { PairSheet, type Pairing } from "./PairSheet";
+import { Settings, type SettingsSection } from "./Settings";
+
+type Tab = "machines" | "settings";
 
 /** Machines that can be used first, then by name, as the desktop lists them. */
 function sorted(machines: Machine[]): Machine[] {
@@ -17,7 +20,7 @@ function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function Masthead() {
+function Masthead({ children }: { children?: React.ReactNode }) {
   return (
     <header className="axi-mast">
       <div className="axi-mast__in">
@@ -35,23 +38,38 @@ function Masthead() {
             <small>All your machines</small>
           </span>
         </span>
+        {children}
       </div>
     </header>
   );
 }
 
 /**
- * The grid, and nothing else.
+ * The grid, and the few settings this device has.
  *
- * This device cannot host — iOS will not let an app capture another app's
- * screen — so there is no hosting panel, no installer and no tray settings.
- * What is left is the machines you own and whether you can reach them.
+ * It cannot host — iOS will not let an app capture another app's screen — so
+ * there is no hosting panel and no installer. What is left is the machines
+ * you own, whether you can reach them, and the account that lets them pair
+ * with this one without a PIN.
  */
 export function App() {
   const [state, setState] = useState<GridState>({ machines: [], searching: true });
   const [failure, setFailure] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [tab, setTab] = useState<Tab>("machines");
+  const [section, setSection] = useState<SettingsSection>("account");
+  const [account, setAccount] = useState<AccountView | null>(null);
+  const [prompted, setPrompted] = useState(true);
+
+  const readAccount = useCallback(async () => {
+    try {
+      setAccount(await Dusk.accountState());
+    } catch {
+      // The grid is what matters; an account that cannot be read leaves the
+      // prompt hidden rather than putting a second error on the screen.
+    }
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -66,6 +84,9 @@ export function App() {
         // would otherwise sit at "looking" forever with no reason given.
         if (live) setFailure(reason(err));
       }
+      // The account behind this is read from GitHub at most every few
+      // minutes however often it is asked, so it rides the same tick.
+      if (live) await readAccount();
       if (live) timer = setTimeout(poll, 2000);
     };
 
@@ -84,7 +105,7 @@ export function App() {
       if (timer) clearTimeout(timer);
       void Dusk.stop();
     };
-  }, []);
+  }, [readAccount]);
 
   /**
    * Pairing shows the PIN first and calls `pair` second, because the call
@@ -106,62 +127,156 @@ export function App() {
   }, []);
 
   const machines = sorted(state.machines);
+  // Your machines are the ones on your account, not whatever is advertising
+  // here. Grouping only once something is known to be yours: signed out, or
+  // before the account's list has been read, Dusk cannot tell whose is
+  // whose, and a "Your machines" heading over an empty list with your
+  // machines sitting below it would be a lie. The desktop does the same.
+  const mine = machines.filter((m) => m.mine);
+  const others = machines.filter((m) => !m.mine);
+  const grouped = mine.length > 0;
+  const listed = grouped ? mine : machines;
+
+  function openSettings(next: SettingsSection) {
+    setSection(next);
+    setTab("settings");
+  }
 
   return (
     <>
-      <Masthead />
-      <main className="axi-page dusk-page">
-        {failure && (
-          <div className="axi-notice axi-notice--danger dusk-notice" role="alert">
-            <span className="axi-notice__icon" aria-hidden="true">
-              !
-            </span>
-            <p>{failure}</p>
-          </div>
-        )}
+      <Masthead>
+        <nav className="axi-tabs dusk-tabs" aria-label="Sections">
+          <button
+            type="button"
+            aria-current={tab === "machines" ? "page" : undefined}
+            onClick={() => setTab("machines")}
+          >
+            Machines
+          </button>
+          <button
+            type="button"
+            aria-current={tab === "settings" ? "page" : undefined}
+            onClick={() => setTab("settings")}
+          >
+            Settings
+          </button>
+        </nav>
+      </Masthead>
 
-        <section>
-          <div className="dusk-section__head">
-            <h2 className="axi-eyebrow">
-              Your machines
-              {machines.length > 0 && <span className="dusk-count">{machines.length}</span>}
-            </h2>
-            <button
-              type="button"
-              className="axi-btn axi-btn--sm dusk-row__end"
-              onClick={() => setAdding(true)}
-            >
-              <Icon name="plus" />
-              Add machine
-            </button>
-          </div>
-
-          {machines.length > 0 ? (
-            <div className="axi-grid dusk-grid">
-              {machines.map((machine) => (
-                <MachineCard
-                  key={machine.id}
-                  machine={machine}
-                  onPair={() => void beginPairing(machine)}
-                />
-              ))}
-            </div>
-          ) : state.searching ? (
-            <span className="axi-row dusk-looking">
-              <span className="axi-spinner" />
-              Looking for machines
-            </span>
-          ) : (
-            <div className="axi-panel dusk-empty axi-stack">
-              <strong>No machines yet</strong>
-              <p className="axi-ink-dim dusk-empty__body">
-                Nothing answered on this network. Check that Dusk may use the local network in
-                Settings. A machine reached over a VPN has to be added by address.
-              </p>
+      {tab === "settings" ? (
+        <main className="axi-page dusk-page">
+          <Settings
+            section={section}
+            onSection={setSection}
+            account={account}
+            onAccountChange={() => void readAccount()}
+          />
+        </main>
+      ) : (
+        <main className="axi-page dusk-page">
+          {failure && (
+            <div className="axi-notice axi-notice--danger dusk-notice" role="alert">
+              <span className="axi-notice__icon" aria-hidden="true">
+                !
+              </span>
+              <p>{failure}</p>
             </div>
           )}
-        </section>
-      </main>
+
+          {/* One line, once, and dismissible. Signing in is worth offering —
+              it is what makes these machines pair with no PIN — and not
+              worth a banner that cannot be got rid of. */}
+          {account && !account.user && account.available && prompted && (
+            <div className="axi-notice dusk-notice" role="note">
+              <div className="axi-stack">
+                <p>Sign in with GitHub and your machines pair without a PIN.</p>
+                <div className="axi-row dusk-actions">
+                  <button
+                    type="button"
+                    className="axi-btn axi-btn--sm axi-btn--primary"
+                    onClick={() => openSettings("account")}
+                  >
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    className="axi-btn axi-btn--sm axi-btn--ghost"
+                    onClick={() => setPrompted(false)}
+                  >
+                    Not now
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <section className="dusk-section">
+            <div className="dusk-section__head">
+              <h2 className="axi-eyebrow">
+                Your machines
+                {listed.length > 0 && <span className="dusk-count">{listed.length}</span>}
+              </h2>
+              <button
+                type="button"
+                className="axi-btn axi-btn--sm dusk-row__end"
+                onClick={() => setAdding(true)}
+              >
+                <Icon name="plus" />
+                Add machine
+              </button>
+            </div>
+
+            {listed.length > 0 ? (
+              <div className="axi-grid dusk-grid">
+                {listed.map((machine) => (
+                  <MachineCard
+                    key={machine.id}
+                    machine={machine}
+                    onPair={() => void beginPairing(machine)}
+                  />
+                ))}
+              </div>
+            ) : state.searching ? (
+              <span className="axi-row dusk-looking">
+                <span className="axi-spinner" />
+                Looking for machines
+              </span>
+            ) : (
+              <div className="axi-panel dusk-empty axi-stack">
+                <strong>No machines yet</strong>
+                <p className="axi-ink-dim dusk-empty__body">
+                  Nothing answered on this network. Check that Dusk may use the local network in
+                  Settings. A machine reached over a VPN has to be added by address.
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* Everything else that can host here. Shown second and plainly,
+              because it is the answer to "why is that not in my grid" —
+              hiding it would make a housemate's PC look like a bug in
+              discovery. Pairing with one still asks for a PIN. */}
+          {grouped && others.length > 0 && (
+            <section className="dusk-section">
+              <div className="dusk-section__head">
+                <h2 className="axi-eyebrow">
+                  Other machines on this network
+                  <span className="dusk-count">{others.length}</span>
+                </h2>
+              </div>
+              <div className="axi-grid dusk-grid">
+                {others.map((machine) => (
+                  <MachineCard
+                    key={machine.id}
+                    machine={machine}
+                    onPair={() => void beginPairing(machine)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </main>
+      )}
 
       {adding && (
         <AddMachine

@@ -30,7 +30,10 @@ export function MachineCard({ machine, onPair }: { machine: Machine; onPair: () 
       <p className="dusk-card__address">{machine.address}</p>
       {reachability.kind === "offline" && reachability.why && <p>{reachability.why}</p>}
 
-      {online && machine.pairing !== "paired" && (
+      {/* No button while a pairing with no PIN is under way: offering one
+          would invite someone to start a second, with a PIN, over the top of
+          a pairing that is about to finish on its own. */}
+      {online && machine.pairing !== "paired" && !machine.isPairing && (
         <button
           type="button"
           className={`axi-btn${machine.pairedBefore ? " axi-btn--ghost" : " axi-btn--primary"}`}
@@ -66,6 +69,9 @@ const NONE = { strip: null, chipClass: "axi-chip", order: 2 };
 export function machineState(machine: Machine) {
   if (machine.reachability.kind === "offline") return { ...NONE, label: "Offline" };
   if (machine.reachability.kind === "unknown") return { ...NONE, label: "Checking" };
+  // Quiet, and said before the pairing state it is about to change: nobody
+  // has to do anything, and "Not paired · Pairing" would read as a fault.
+  if (machine.isPairing) return { ...NONE, label: "Pairing" };
   if (machine.activity.kind === "hosting") return { ...OK, label: "In use" };
   switch (machine.pairing) {
     case "paired":

@@ -1,5 +1,6 @@
 import Capacitor
 import Foundation
+import UIKit
 
 
 /// The phone app's way into `dusk-core` (`src/phone/dusk.ts`).
@@ -29,11 +30,21 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "addManual", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "generatePin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pair", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "accountState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelSignIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signOut", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSignInPage", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "appVersion", returnType: CAPPluginReturnPromise),
     ]
 
     private let dusk = Dusk()
     private let identityStore = KeychainIdentityStore()
     private let pairedHosts = PairedHosts(store: FilePairedHostStore())
+    /// The sign-in, and the only thing that touches it. Nothing it hands
+    /// back has a token or a private key in it, so nothing here can forward
+    /// one to the page.
+    private lazy var account = Account(dusk: dusk, deviceName: UIDeviceName.current)
 
     /// Built on the first `start`, because it needs the identity that
     /// `prepareIdentity` mints or reads.
@@ -78,7 +89,7 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
         Task { @MainActor in
             if registry == nil {
                 registry = HostRegistry(
-                    dusk: dusk, identity: identity, known: pairedHosts)
+                    dusk: dusk, identity: identity, known: pairedHosts, account: account)
             }
             registry?.start()
             call.resolve()
@@ -164,6 +175,107 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // ------------------------------------------------------------- account
+
+    /// Everything the Account screen shows, and nothing it must not have.
+    ///
+    /// The code being waited on comes back here too, so the page can poll
+    /// one call rather than listen for an event — the grid already polls,
+    /// and a second mechanism for one screen is not worth the bridge event
+    /// it would take.
+    @objc func accountState(_ call: CAPPluginCall) {
+        Task {
+            // Rate-limited inside `Account`, so this is safe to call as often
+            // as the screen is open.
+            let state = await account.refresh()
+            let progress = await account.signIn
+            var reply: [String: Any] = [
+                "available": state.available,
+                "machines": state.machines.map {
+                    ["id": $0.id, "name": $0.name, "client": $0.client,
+                     "thisMachine": $0.thisMachine]
+                },
+                "signingIn": progress.code != nil,
+            ]
+            if let user = state.user {
+                reply["user"] = ["login": user.login, "avatarUrl": user.avatarURL]
+            }
+            if let code = progress.code {
+                reply["code"] = [
+                    "userCode": code.userCode, "verificationUrl": code.verificationURL,
+                ]
+            }
+            reply["error"] = progress.error as Any
+            reply["expired"] = state.expired as Any
+            reply["unreadable"] = state.unreadable as Any
+            call.resolve(reply)
+        }
+    }
+
+    /// Start signing in. Resolves with the code to show; the waiting happens
+    /// below, and `account` reports how it ended.
+    @objc func signIn(_ call: CAPPluginCall) {
+        Task {
+            do {
+                let code = try await account.begin()
+                call.resolve([
+                    "userCode": code.userCode, "verificationUrl": code.verificationURL,
+                ])
+            } catch {
+                call.reject(describe(error), code(for: error))
+            }
+        }
+    }
+
+    @objc func cancelSignIn(_ call: CAPPluginCall) {
+        Task {
+            await account.cancel()
+            call.resolve()
+        }
+    }
+
+    @objc func signOut(_ call: CAPPluginCall) {
+        Task {
+            await account.signOut()
+            // A sign-out changes which machines are yours, so what was tried
+            // before means nothing now.
+            await MainActor.run { registry?.forgetPairingAttempts() }
+            call.resolve()
+        }
+    }
+
+    /// Open github.com/login/device in Safari.
+    ///
+    /// In the browser rather than a web view: this is where someone types
+    /// their GitHub password, and a password belongs in a browser they can
+    /// see the address bar of.
+    @objc func openSignInPage(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            guard let url = URL(string: "https://github.com/login/device") else {
+                call.reject("Dusk could not open GitHub.")
+                return
+            }
+            UIApplication.shared.open(url)
+            call.resolve()
+        }
+    }
+
+    /// What this build of the app is called, for the About screen.
+    @objc func appVersion(_ call: CAPPluginCall) {
+        let info = Bundle.main.infoDictionary
+        Task {
+            call.resolve([
+                "version": info?["CFBundleShortVersionString"] as? String ?? "",
+                "build": info?["CFBundleVersion"] as? String ?? "",
+                // The bridge's own version, which is where the pairing and
+                // the probes live. Worth showing beside the app's: they are
+                // built together, but which is which is the first thing a
+                // bug report needs.
+                "core": (try? await dusk.version()) ?? "",
+            ])
+        }
+    }
+
     // ------------------------------------------------------------- plumbing
 
     /// A machine as the page expects it, with the enums as tagged objects —
@@ -198,6 +310,12 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             "pairing": machine.pairing.rawValue,
             "pairedBefore": machine.pairedBefore,
             "activity": activity,
+            // Nothing secret: the public half of a machine id is on the
+            // account's list already, and `mine` is the answer the page
+            // needs to put your machines first.
+            "machineId": machine.machineID as Any,
+            "mine": machine.mine,
+            "isPairing": machine.isPairing,
         ]
     }
 
@@ -210,6 +328,8 @@ public class DuskPlugin: CAPPlugin, CAPBridgedPlugin {
             return why
         case DuskError.rejectedArguments:
             return "Dusk could not use those details."
+        case DuskError.usePin(let why):
+            return why
         case DuskError.undecodable(let what):
             return "Dusk could not read a reply: \(what)"
         default:

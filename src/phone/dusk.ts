@@ -30,6 +30,53 @@ export interface Machine {
     | { kind: "idle" }
     | { kind: "hosting"; appId: string | null }
     | { kind: "unknown" };
+  /** Its id on its own account, once it has been asked. Not a secret: the
+   *  public half of the key it names is on the account's list already. */
+  machineId: string | null;
+  /** On the owner's account, so it pairs with no PIN. */
+  mine: boolean;
+  /** A pairing with no PIN is under way. Quiet: nobody has to do anything. */
+  isPairing: boolean;
+}
+
+/** One machine on the account, as Settings lists them. */
+export interface AccountMachine {
+  id: string;
+  name: string;
+  /** It can only ever connect — another phone or tablet. */
+  client: boolean;
+  thisMachine: boolean;
+}
+
+/** The code to type at github.com. */
+export interface SignInCode {
+  userCode: string;
+  verificationUrl: string;
+}
+
+/**
+ * What the Account screen shows.
+ *
+ * Deliberately has no token and no key in it, and there is nothing on the
+ * bridge that would hand one over: they go from the Rust to the Keychain and
+ * never come back up.
+ */
+export interface AccountView {
+  /** False when this build was made without a GitHub client ID. */
+  available: boolean;
+  user: { login: string; avatarUrl: string } | null;
+  machines: AccountMachine[];
+  /** A code is on screen and this device is waiting for it to be entered. */
+  signingIn: boolean;
+  code: SignInCode | null;
+  /** How the last attempt ended, if it ended badly. */
+  error: string | null;
+  /** GitHub has stopped accepting this sign-in, in words for a person. */
+  expired: string | null;
+  /** The Keychain would not say whether this device is signed in. Shown
+   *  instead of the sign-in button, which would otherwise invite a second
+   *  identity on the account. */
+  unreadable: string | null;
 }
 
 export interface GridState {
@@ -73,6 +120,28 @@ export interface DuskPlugin {
 
   /** A fresh four-digit PIN, zero-padded. */
   generatePin(): Promise<{ pin: string }>;
+
+  /**
+   * Everything the Account screen shows.
+   *
+   * Polled rather than pushed, like the grid: the machine list behind it is
+   * read from GitHub at most every few minutes whatever this is called, so
+   * asking often costs nothing.
+   */
+  accountState(): Promise<AccountView>;
+
+  /** Start signing in. Resolves with the code to show; the waiting happens
+   *  below, and `accountState` says how it ended. */
+  signIn(): Promise<SignInCode>;
+  cancelSignIn(): Promise<void>;
+  /** Forget the sign-in and take this device off the account's list. */
+  signOut(): Promise<void>;
+  /** Open github.com/login/device in Safari — a password belongs in a
+   *  browser whose address bar you can see. */
+  openSignInPage(): Promise<void>;
+
+  /** What this build is: the app's version, and the bridge's. */
+  appVersion(): Promise<{ version: string; build: string; core: string }>;
 }
 
 export const Dusk = registerPlugin<DuskPlugin>("Dusk");

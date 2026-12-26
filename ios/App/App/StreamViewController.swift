@@ -509,7 +509,19 @@ final class StreamViewController: UIViewController {
         callbacks.onStageFailed = { stage, code in
             update { $0.failed(StreamFailure.fromStageFailed(stage, code: code)) }
         }
-        callbacks.onTerminated = { code in update { $0.connectionTerminated(code: code) } }
+        callbacks.onTerminated = { [weak self] code in
+            update { $0.connectionTerminated(code: code) }
+            // A graceful end that reaches this attempt is the *host*
+            // closing the session — our own stop bumps `attempt` first, so
+            // it never gets here. There is nothing left to cancel, and
+            // asking anyway earns a refusal and a notice about a session
+            // that is already gone.
+            guard code == StreamFailure.gracefulTermination else { return }
+            DispatchQueue.main.async {
+                guard let self, mine == self.attempt else { return }
+                self.grace.closed()
+            }
+        }
         callbacks.onLaunchFailed = { why in update { $0.failed(StreamFailure(reason: why)) } }
         self.callbacks = callbacks
 

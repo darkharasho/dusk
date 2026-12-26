@@ -320,6 +320,13 @@ there is nothing over there to resume. `applicationWillTerminate` makes a
 blocking best effort, because a detached task started there dies with the
 process.
 
+A host that ends the session itself is the one case that sends no cancel:
+a graceful termination that reaches the current attempt is the host
+closing it, and asking anyway earns a refusal and a notice about something
+that is already gone. This device's *own* stop cannot be mistaken for it —
+tearing the connection down bumps `attempt` first, so the graceful code it
+produces is dropped.
+
 If a cancel ultimately fails the stream screen is long gone, so the grid is
 told: one sentence naming the machine, saying it may still have a session
 open and what to do about it.

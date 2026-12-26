@@ -273,13 +273,21 @@ public actor Account {
             // The machine is one of yours and said no to a certificate. The
             // desktop's answer is to hand it a PIN rather than hand one to a
             // person, so that is tried before anyone is bothered.
-            let paired = try await offTheActor {
-                try self.dusk.pairByCarriedPin(
-                    stored: held, address: address, identity: identity, deviceName: name)
+            do {
+                let paired = try await offTheActor {
+                    try self.dusk.pairByCarriedPin(
+                        stored: held, address: address, identity: identity, deviceName: name)
+                }
+                print("dusk: a machine would not pair by certificate (\(why)); handed it a PIN")
+                return PairedByCertificate(
+                    serverCertPem: paired.serverCertPem, uniqueID: hostUniqueID, ready: true)
+            } catch {
+                // Both quiet ways are spent, so this is a PIN for a person
+                // — which is a slower thing to try again than a pairing
+                // that merely went wrong. The host's own words are kept,
+                // because they are what the card will show.
+                throw DuskError.usePin(Self.describe(error))
             }
-            print("dusk: a machine would not pair by certificate (\(why)); handed it a PIN")
-            return PairedByCertificate(
-                serverCertPem: paired.serverCertPem, uniqueID: hostUniqueID, ready: true)
         }
     }
 

@@ -97,6 +97,9 @@ pub struct Fake {
     pub file: Option<PathBuf>,
     /// Run on each poll, to stand in for the host rewriting the file.
     pub on_poll: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Run when the restart is asked for, to stand in for a host that
+    /// writes its own list on the way out — over the top of Dusk's write.
+    pub on_restart: Option<Box<dyn Fn() + Send + Sync>>,
     /// Takes the restart request and carries on as it was, never going
     /// down. Otherwise each restart is one unanswered poll and then the
     /// script again.
@@ -140,6 +143,9 @@ impl Host for Fake {
             .lock()
             .unwrap()
             .push((self.polls.load(Ordering::SeqCst), held));
+        if let Some(f) = &self.on_restart {
+            f();
+        }
         if !self.stays_up {
             let mut script = self.script.lock().unwrap();
             for _ in 0..self.down_for.max(1) {

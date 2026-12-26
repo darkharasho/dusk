@@ -242,7 +242,8 @@ fn lock(misses: &std::sync::Mutex<Unconfirmed>) -> std::sync::MutexGuard<'_, Unc
 /// Bring the file in line with `add` and `remove`, and restart the host if
 /// it is owed one and nothing is streaming, and it has not just failed to
 /// restart too often (see [`Unconfirmed`]). The restart is only counted
-/// once it has been seen to happen, and only then is it no longer owed.
+/// once it has been seen to happen *and* the file has been read back
+/// holding what was written, and only then is it no longer owed.
 async fn pass(
     owed: &dyn Owed,
     path: &Path,
@@ -311,6 +312,47 @@ async fn pass(
             return Ok(waiting);
         }
     }
+    // It restarted. Whether what came back is holding what was written is
+    // a different question, and the one that was never asked: the file is
+    // written, the host is restarted, and the restart is then taken as
+    // proof that the entry is loaded. It is not. A host that writes its own
+    // list as it exits lands on top of Dusk's write, and the pairing is
+    // gone with nothing saying so — the machine that paired is told it is
+    // paired, and every later probe says it is not.
+    //
+    // So the file is read back. Anything `merge` still wants to change is
+    // something the write was supposed to have done and no longer has.
+    match state_file::read(path).and_then(|state| state_file::merge(&state, add, remove)) {
+        Ok(None) => {}
+        Ok(Some(merged)) => {
+            let reason = "hosting came back without the paired machines Dusk wrote".to_string();
+            eprintln!("dusk: {reason}; writing them again");
+            if let Err(err) = state_file::write_atomic(path, &merged) {
+                eprintln!("dusk: could not write the paired machines again: {err}");
+            }
+            // Still owed, so a later pass restarts and this one does not:
+            // writing and restarting until it sticks, inside the same pass,
+            // is a loop with a host at the end of it. Counted as a miss, so
+            // a host that does this every time is asked less and less often.
+            lock(misses).missed(Instant::now(), timing, reason);
+            return Ok(Pass {
+                pending: true,
+                restarted: true,
+            });
+        }
+        // Not knowing is not the same as knowing it is fine. Treated as
+        // still owed, which costs one more restart and keeps the entry.
+        Err(err) => {
+            let reason = format!("could not check what hosting loaded: {err}");
+            eprintln!("dusk: {reason}; the restart is still owed");
+            lock(misses).missed(Instant::now(), timing, reason);
+            return Ok(Pass {
+                pending: true,
+                restarted: true,
+            });
+        }
+    }
+
     lock(misses).reset();
     // Forgetting to clear it costs one needless restart, no more.
     if let Err(err) = owed.set(false).await {
@@ -699,6 +741,142 @@ mod tests {
         .unwrap();
         assert!(out.restarted);
         assert_eq!(idle.restarts()[0].1, ["U1", "D1"]);
+    }
+
+    /// The gap this closes: a restart was taken as proof that what was
+    /// written had been loaded. A host that writes its own list as it exits
+    /// lands on top of Dusk's write, and nothing afterwards ever looked —
+    /// the flag was cleared, the machine that paired was told it had, and
+    /// every probe from it said otherwise for ever.
+    #[tokio::test]
+    async fn a_write_lost_to_the_restart_is_put_back() {
+        let dir = Dir::new("reconcile-lost-write");
+        let path = dir.state();
+        let owed = Flag::default();
+        let (add, remove) = plan(&[pairing("aa", "D1")], &on_account(&["aa"]));
+
+        // The old process writes what it had in memory as it goes down,
+        // which is the file as it was before Dusk touched it.
+        let clobber = path.clone();
+        let host = Fake {
+            on_restart: Some(Box::new(move || std::fs::write(&clobber, STATE).unwrap())),
+            ..Fake::new(&[Some(false)], &path)
+        };
+        let misses = Default::default();
+        let out = pass(&owed, &path, &add, &remove, &host, &QUICK, &misses)
+            .await
+            .unwrap();
+
+        assert!(out.restarted, "it did restart");
+        assert_eq!(uuids(&path), ["U1", "D1"], "and the entry is back");
+        assert!(out.pending, "which the host has not loaded yet");
+        assert!(owed.get().await, "so a restart is still owed");
+        assert_eq!(host.restarts().len(), 1, "one restart, not a loop of them");
+    }
+
+    /// A host left in that state before this ran — the entry stored here,
+    /// missing from the host's list, and nothing owed — heals on the next
+    /// pass, because every pass reads the file before it believes it.
+    #[tokio::test]
+    async fn a_host_already_missing_an_entry_gets_it_back() {
+        let dir = Dir::new("reconcile-already-lost");
+        let path = dir.state();
+        // Nothing owed: as far as the last run was concerned, this was done.
+        let owed = Flag::default();
+        assert!(!owed.get().await);
+        let (add, remove) = plan(&[pairing("aa", "D1")], &on_account(&["aa"]));
+        assert_eq!(uuids(&path), ["U1"], "the host's list is missing it");
+
+        let host = Fake::new(&[Some(false)], &path);
+        let out = pass(
+            &owed,
+            &path,
+            &add,
+            &remove,
+            &host,
+            &QUICK,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(uuids(&path), ["U1", "D1"]);
+        assert!(out.restarted, "and the host is restarted to load it");
+        assert!(!out.pending);
+    }
+
+    /// And the ordinary case is not made pending by the check: a host that
+    /// comes back holding the entry is done with.
+    #[tokio::test]
+    async fn a_restart_that_kept_the_write_is_settled() {
+        let dir = Dir::new("reconcile-kept-write");
+        let path = dir.state();
+        let owed = Flag::default();
+        let (add, remove) = plan(&[pairing("aa", "D1")], &on_account(&["aa"]));
+
+        let host = Fake::new(&[Some(false)], &path);
+        let out = pass(
+            &owed,
+            &path,
+            &add,
+            &remove,
+            &host,
+            &QUICK,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+
+        assert!(out.restarted);
+        assert!(!out.pending, "nothing is left to load");
+        assert!(!owed.get().await);
+        assert_eq!(uuids(&path), ["U1", "D1"]);
+    }
+
+    /// A host that files the same certificate under a uuid of its own has
+    /// not lost anything, and must not be written to or restarted again —
+    /// one of the owner's machines is in exactly that state.
+    #[tokio::test]
+    async fn an_entry_the_host_renumbered_counts_as_held() {
+        let dir = Dir::new("reconcile-renumbered");
+        let path = dir.state();
+        let owed = Flag::default();
+        let paired = pairing("aa", "D1");
+        let (add, remove) = plan(std::slice::from_ref(&paired), &on_account(&["aa"]));
+
+        // Same certificate, the host's own uuid.
+        let theirs = paired.cert.clone();
+        let renumber = path.clone();
+        let host = Fake {
+            on_restart: Some(Box::new(move || {
+                let state = serde_json::json!({
+                    "root": {
+                        "uniqueid": "HOST-ID",
+                        "named_devices": [
+                            {"name": "Phone", "cert": "PHONE", "uuid": "U1", "enabled": "true"},
+                            {"name": "theirs", "cert": theirs, "uuid": "THEIRS", "enabled": "true"}
+                        ]
+                    }
+                });
+                std::fs::write(&renumber, serde_json::to_string(&state).unwrap()).unwrap();
+            })),
+            ..Fake::new(&[Some(false)], &path)
+        };
+        let out = pass(
+            &owed,
+            &path,
+            &add,
+            &remove,
+            &host,
+            &QUICK,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+
+        assert!(!out.pending, "the certificate is there, under their name");
+        assert!(!owed.get().await);
+        assert_eq!(uuids(&path), ["U1", "THEIRS"], "and is left alone");
     }
 
     #[tokio::test]
